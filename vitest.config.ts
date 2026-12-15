@@ -1,6 +1,11 @@
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  resolve: {
+    // Load the same graphql build Node loads in production (index.js). Without this, Vite gives
+    // our code index.mjs while Yoga gets index.js: two GraphQLError classes, and instanceof fails.
+    alias: [{ find: /^graphql$/, replacement: 'graphql/index.js' }],
+  },
   test: {
     include: ['src/**/*.test.ts'],
     globalSetup: ['src/test/global-setup.ts'],

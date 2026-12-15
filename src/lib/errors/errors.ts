@@ -22,9 +22,21 @@ const PUBLIC_CODES: ReadonlySet<unknown> = new Set<ErrorCode>([
 export function appError(
   code: ErrorCode,
   message: string,
-  options: Omit<GraphQLErrorOptions, 'extensions'> = {},
+  options: GraphQLErrorOptions = {},
 ): GraphQLError {
-  return new GraphQLError(message, { ...options, extensions: { code } });
+  return new GraphQLError(message, { ...options, extensions: { ...options.extensions, code } });
+}
+
+export function unauthenticated(message = 'You must be logged in.'): GraphQLError {
+  return appError(ErrorCode.UNAUTHENTICATED, message);
+}
+
+export function forbidden(message = 'You do not have permission to do this.'): GraphQLError {
+  return appError(ErrorCode.FORBIDDEN, message);
+}
+
+export function notFound(entity: string): GraphQLError {
+  return appError(ErrorCode.NOT_FOUND, `${entity} not found.`);
 }
 
 /**

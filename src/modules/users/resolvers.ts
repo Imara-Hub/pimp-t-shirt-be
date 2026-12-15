@@ -1,0 +1,26 @@
+import { requirePermission } from '../../graphql/guards.ts';
+import type { Resolvers } from '../../types/graphql.ts';
+import { createUser, deactivateUser, listUsers, updateUser } from './service.ts';
+
+export const usersResolvers: Resolvers = {
+  Query: {
+    users: (_parent, _args, ctx) => {
+      requirePermission(ctx, 'users');
+      return listUsers();
+    },
+  },
+  Mutation: {
+    createUser: (_parent, { input }, ctx) => {
+      requirePermission(ctx, 'createUser');
+      return createUser(input);
+    },
+    updateUser: (_parent, { id, input }, ctx) => {
+      const actor = requirePermission(ctx, 'updateUser');
+      return updateUser(actor, id, input);
+    },
+    deactivateUser: (_parent, { id }, ctx) => {
+      const actor = requirePermission(ctx, 'deactivateUser');
+      return deactivateUser(actor, id);
+    },
+  },
+};

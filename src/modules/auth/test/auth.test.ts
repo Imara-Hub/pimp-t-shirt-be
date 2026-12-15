@@ -1,0 +1,162 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { signToken } from '../../../lib/jwt/jwt.ts';
+import { useTestDb } from '../../../test/db.ts';
+import { createTestUser } from '../../../test/factories.ts';
+import { errorCode, execute } from '../../../test/graphql.ts';
+import { UserModel } from '../../users/model.ts';
+import { deactivateUser } from '../../users/service.ts';
+
+interface LoginData {
+  login: { token: string; expiresAt: string; user: { id: string; phone: string; role: string } };
+}
+
+const LOGIN = /* GraphQL */ `
+  mutation Login($input: LoginInput!) {
+    login(input: $input) {
+      token
+      expiresAt
+      user { id phone role }
+    }
+  }
+`;
+
+const ME = /* GraphQL */ `
+  query { me { id name role } }
+`;
+
+const PHONE = '0712345678';
+const PIN = '4321';
+
+function loginWith(pin: string, phone = PHONE) {
+  return execute<LoginData>(LOGIN, { variables: { input: { phone, pin } } });
+}
+
+async function failTimes(times: number): Promise<void> {
+  for (let attempt = 0; attempt < times; attempt += 1) {
+    await loginWith('0000');
+  }
+}
+
+useTestDb();
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('login', () => {
+  beforeEach(async () => {
+    await createTestUser('CASHIER', { phone: PHONE, pin: PIN });
+  });
+
+  it('returns a 12-hour token for the right phone and PIN, in any phone format', async () => {
+    const result = await loginWith(PIN, '+255 712 345 678');
+
+    expect(result.errors).toBeUndefined();
+    expect(result.data?.login.user).toMatchObject({ phone: '+255712345678', role: 'CASHIER' });
+    const hoursLeft = (Date.parse(result.data?.login.expiresAt ?? '') - Date.now()) / 3_600_000;
+    expect(hoursLeft).toBeCloseTo(12, 1);
+
+    const me = await execute(ME, { token: result.data?.login.token });
+    expect(me.data?.me).toMatchObject({ id: result.data?.login.user.id, role: 'CASHIER' });
+  });
+
+  it('gives the same answer for a wrong PIN and an unknown phone', async () => {
+    const wrongPin = await loginWith('9999');
+    const unknownPhone = await loginWith(PIN, '0799999999');
+
+    for (const result of [wrongPin, unknownPhone]) {
+      expect(errorCode(result)).toBe('UNAUTHENTICATED');
+      expect(result.errors?.[0]?.message).toBe('Invalid phone number or PIN.');
+    }
+  });
+
+  it('rejects a badly formatted PIN as BAD_USER_INPUT without counting it', async () => {
+    const result = await loginWith('12ab');
+
+    expect(errorCode(result)).toBe('BAD_USER_INPUT');
+    expect((await UserModel.findOne({ phone: '+255712345678' }))?.failedPinAttempts).toBe(0);
+  });
+
+  it('locks the account for 15 minutes on the 5th wrong PIN, even against the right PIN', async () => {
+    await failTimes(4);
+    const fifth = await loginWith('0000');
+    const rightPinWhileLocked = await loginWith(PIN);
+
+    expect(fifth.errors?.[0]?.message).toBe('Too many wrong PINs. Try again in 15 minutes.');
+    expect(errorCode(rightPinWhileLocked)).toBe('UNAUTHENTICATED');
+    expect(rightPinWhileLocked.errors?.[0]?.message).toMatch(/^Too many wrong PINs/);
+  });
+
+  it('never checks more than 5 PINs, even when guesses arrive in parallel', { timeout: 30_000 }, async () => {
+    const guesses = Array.from({ length: 20 }, (_, index) => String(1000 + index));
+    guesses[15] = PIN; // the right PIN, hidden among parallel wrong guesses
+
+    const results = await Promise.all(guesses.map((pin) => loginWith(pin)));
+
+    const checked = results.filter(
+      (result) => !result.errors || result.errors[0]?.message === 'Invalid phone number or PIN.',
+    );
+    expect(checked.length).toBeLessThanOrEqual(5);
+    expect(results.filter((result) => !result.errors).length).toBeLessThanOrEqual(1);
+  });
+
+  it('unlocks after 15 minutes and starts counting from zero again', async () => {
+    await failTimes(5);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 15 * 60_000 + 1_000);
+
+    const result = await loginWith(PIN);
+
+    expect(result.errors).toBeUndefined();
+    const user = await UserModel.findOne({ phone: '+255712345678' });
+    expect(user?.failedPinAttempts).toBe(0);
+    expect(user?.lockedUntil).toBeNull();
+  });
+
+  it('stores an end time with every lock, so a lock always expires', async () => {
+    await failTimes(5);
+
+    const user = await UserModel.findOne({ phone: '+255712345678' });
+    expect(user?.lockedUntil?.getTime()).toBeGreaterThan(Date.now() + 14 * 60_000);
+  });
+
+  it('resets the wrong-PIN count after a successful login', async () => {
+    await failTimes(4);
+    await loginWith(PIN);
+    await failTimes(4);
+
+    const result = await loginWith(PIN);
+    expect(result.errors).toBeUndefined();
+  });
+
+  it('refuses a deactivated user, and their existing token stops working at once', async () => {
+    const owner = await createTestUser('OWNER');
+    const cashier = await createTestUser('CASHIER', { phone: '0687654321', pin: '1111' });
+
+    await deactivateUser(owner.user, cashier.user.id);
+
+    const login = await loginWith('1111', '0687654321');
+    expect(login.errors?.[0]?.message).toBe('Invalid phone number or PIN.');
+    expect(errorCode(await execute(ME, { token: cashier.token }))).toBe('UNAUTHENTICATED');
+  });
+});
+
+describe('me', () => {
+  it('requires a token', async () => {
+    expect(errorCode(await execute(ME))).toBe('UNAUTHENTICATED');
+  });
+
+  it('rejects a tampered token', async () => {
+    const { token } = await createTestUser('MANAGER');
+    const tampered = `${token.slice(0, -2)}xx`;
+    expect(errorCode(await execute(ME, { token: tampered }))).toBe('UNAUTHENTICATED');
+  });
+
+  it('rejects a token after 12 hours', async () => {
+    const { user } = await createTestUser('MANAGER');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { token } = signToken(user.id);
+    vi.setSystemTime(Date.now() + 12 * 3_600_000 + 1_000);
+
+    expect(errorCode(await execute(ME, { token }))).toBe('UNAUTHENTICATED');
+  });
+});

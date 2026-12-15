@@ -1,0 +1,50 @@
+enum Role {
+  OWNER
+  MANAGER
+  CASHIER
+  PRINT_OPERATOR
+}
+
+"A staff account. The PIN is never exposed."
+type User {
+  id: ID!
+  name: String!
+  "Normalised to +255XXXXXXXXX."
+  phone: String!
+  role: Role!
+  active: Boolean!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+input CreateUserInput {
+  name: String!
+  "Tanzanian mobile number, e.g. 0712345678."
+  phone: String!
+  "4 to 6 digits."
+  pin: String!
+  role: Role!
+}
+
+"Only the fields you send are changed. Setting a new PIN also unlocks the account."
+input UpdateUserInput {
+  name: String
+  phone: String
+  pin: String
+  role: Role
+  active: Boolean
+}
+
+type Query {
+  "All staff accounts, active first, then by name. Owner only."
+  users: [User!]!
+}
+
+type Mutation {
+  "Owner only."
+  createUser(input: CreateUserInput!): User!
+  "Owner only."
+  updateUser(id: ID!, input: UpdateUserInput!): User!
+  "Owner only. The user can no longer log in; their current token stops working at once."
+  deactivateUser(id: ID!): User!
+}
