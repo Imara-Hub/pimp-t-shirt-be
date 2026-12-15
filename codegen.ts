@@ -1,0 +1,19 @@
+import type { CodegenConfig } from '@graphql-codegen/cli';
+
+const config: CodegenConfig = {
+  overwrite: true,
+  schema: ['src/graphql/schema.graphql', 'src/modules/**/schema.graphql'],
+  generates: {
+    'src/types/graphql.ts': {
+      plugins: ['typescript', 'typescript-resolvers'],
+      config: {
+        useTypeImports: true,
+        enumsAsTypes: true,
+        contextType: '../graphql/context.ts#GraphQLContext',
+        scalars: { DateTime: 'Date' },
+      },
+    },
+  },
+};
+
+export default config;

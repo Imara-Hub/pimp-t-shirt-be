@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import { parseEnv } from '../env.ts';
+
+const valid = {
+  MONGODB_URI: 'mongodb://localhost:27017/pmt?replicaSet=rs0',
+  JWT_SECRET: 'x'.repeat(32),
+};
+
+describe('parseEnv', () => {
+  it('applies defaults', () => {
+    expect(parseEnv(valid)).toEqual({ ...valid, NODE_ENV: 'development', PORT: 4000 });
+  });
+
+  it('treats empty values as not set, so defaults apply', () => {
+    expect(parseEnv({ ...valid, NODE_ENV: '', PORT: '' })).toEqual({
+      ...valid,
+      NODE_ENV: 'development',
+      PORT: 4000,
+    });
+  });
+
+  it('reports an empty required value as missing', () => {
+    expect(() => parseEnv({ ...valid, JWT_SECRET: '' })).toThrow(/JWT_SECRET/);
+  });
+
+  it('coerces PORT to a number', () => {
+    expect(parseEnv({ ...valid, PORT: '8080' }).PORT).toBe(8080);
+  });
+
+  it('fails with a clear message listing every bad variable', () => {
+    expect(() => parseEnv({ MONGODB_URI: 'http://nope', JWT_SECRET: 'short' })).toThrow(
+      /MONGODB_URI: must start with mongodb[\s\S]*JWT_SECRET: must be at least 32 characters/,
+    );
+  });
+});

@@ -1,0 +1,28 @@
+import { globSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createSchema, createYoga } from 'graphql-yoga';
+import { maskError } from '../lib/errors/errors.ts';
+import { healthResolvers } from '../modules/health/resolvers.ts';
+import type { Resolvers } from '../types/graphql.ts';
+import type { GraphQLContext } from './context.ts';
+import { DateTimeScalar } from './scalars.ts';
+
+const srcDir = join(import.meta.dirname, '..');
+
+function loadTypeDefs(): string[] {
+  return globSync(['graphql/schema.graphql', 'modules/*/schema.graphql'], { cwd: srcDir })
+    .sort()
+    .map((file) => readFileSync(join(srcDir, file), 'utf8'));
+}
+
+const resolvers: Resolvers[] = [{ DateTime: DateTimeScalar }, healthResolvers];
+
+export function createYogaServer(options: { isDev: boolean }) {
+  return createYoga({
+    schema: createSchema<GraphQLContext>({ typeDefs: loadTypeDefs(), resolvers }),
+    graphqlEndpoint: '/graphql',
+    graphiql: options.isDev,
+    landingPage: false,
+    maskedErrors: { maskError, isDev: options.isDev },
+  });
+}

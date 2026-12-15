@@ -1,0 +1,16 @@
+enum DbStatus {
+  UP
+  DOWN
+}
+
+type Health {
+  status: String!
+  db: DbStatus!
+  uptimeSeconds: Int!
+  time: DateTime!
+}
+
+type Query {
+  "Public liveness check. No login required."
+  health: Health!
+}
