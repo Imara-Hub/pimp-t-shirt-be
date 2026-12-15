@@ -1,0 +1,22 @@
+input LoginInput {
+  "Tanzanian mobile number, e.g. 0712345678."
+  phone: String!
+  pin: String!
+}
+
+type AuthPayload {
+  "Send as `Authorization: Bearer <token>`. Valid for 12 hours."
+  token: String!
+  expiresAt: DateTime!
+  user: User!
+}
+
+type Query {
+  "The logged-in user."
+  me: User!
+}
+
+type Mutation {
+  "Public. 5 wrong PINs lock the account for 15 minutes."
+  login(input: LoginInput!): AuthPayload!
+}

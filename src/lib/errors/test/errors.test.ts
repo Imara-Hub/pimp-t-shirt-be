@@ -1,8 +1,12 @@
 import { GraphQLError, locatedError } from 'graphql';
-import { describe, expect, it, vi } from 'vitest';
-import { appError, ErrorCode, maskError } from '../errors.ts';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { appError, ErrorCode, forbidden, maskError, notFound, unauthenticated } from '../errors.ts';
 
 describe('maskError', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+
   it('passes errors with a public code through, keeping the resolver path', () => {
     const forbidden = appError(ErrorCode.FORBIDDEN, 'No.');
     const located = locatedError(forbidden, undefined, ['users']);
@@ -16,7 +20,6 @@ describe('maskError', () => {
   });
 
   it('hides unexpected errors in production, keeping the path', () => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const located = locatedError(new Error('connection string leaked'), undefined, ['orders']);
     const masked = maskError(located, 'Unexpected error.', false) as GraphQLError;
     expect(masked.message).toBe('Unexpected error.');
@@ -25,14 +28,12 @@ describe('maskError', () => {
   });
 
   it('masks a GraphQLError whose code is not public', () => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const internal = new GraphQLError('db detail', { extensions: { code: 'SOMETHING' } });
     const masked = maskError(locatedError(internal, undefined, ['x']), 'Unexpected error.') as GraphQLError;
     expect(masked.extensions.code).toBe('INTERNAL_SERVER_ERROR');
   });
 
   it('keeps the original message in dev', () => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const masked = maskError(new Error('boom'), 'Unexpected error.', true) as GraphQLError;
     expect(masked.message).toBe('boom');
     expect(masked.extensions.code).toBe('INTERNAL_SERVER_ERROR');
@@ -45,5 +46,19 @@ describe('appError', () => {
     expect(error).toBeInstanceOf(GraphQLError);
     expect(error.message).toBe('Order not found.');
     expect(error.extensions.code).toBe('NOT_FOUND');
+  });
+
+  it('keeps extra extensions, but the code always wins', () => {
+    const error = appError(ErrorCode.BAD_USER_INPUT, 'x', { extensions: { issues: [], code: 'OTHER' } });
+    expect(error.extensions).toEqual({ issues: [], code: 'BAD_USER_INPUT' });
+  });
+});
+
+describe('shortcuts', () => {
+  it('set the expected codes and messages', () => {
+    expect(unauthenticated().extensions.code).toBe('UNAUTHENTICATED');
+    expect(forbidden().extensions.code).toBe('FORBIDDEN');
+    expect(notFound('User').message).toBe('User not found.');
+    expect(notFound('User').extensions.code).toBe('NOT_FOUND');
   });
 });

@@ -11,6 +11,7 @@ const config: CodegenConfig = {
         enumsAsTypes: true,
         contextType: '../graphql/context.ts#GraphQLContext',
         scalars: { DateTime: 'Date' },
+        mappers: { User: '../modules/users/model.ts#UserDoc' },
       },
     },
   },

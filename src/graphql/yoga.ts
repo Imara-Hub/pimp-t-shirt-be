@@ -2,9 +2,11 @@ import { globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createSchema, createYoga } from 'graphql-yoga';
 import { maskError } from '../lib/errors/errors.ts';
+import { authResolvers } from '../modules/auth/resolvers.ts';
 import { healthResolvers } from '../modules/health/resolvers.ts';
+import { usersResolvers } from '../modules/users/resolvers.ts';
 import type { Resolvers } from '../types/graphql.ts';
-import type { GraphQLContext } from './context.ts';
+import { buildContext, type GraphQLContext } from './context.ts';
 import { DateTimeScalar } from './scalars.ts';
 
 const srcDir = join(import.meta.dirname, '..');
@@ -15,11 +17,17 @@ function loadTypeDefs(): string[] {
     .map((file) => readFileSync(join(srcDir, file), 'utf8'));
 }
 
-const resolvers: Resolvers[] = [{ DateTime: DateTimeScalar }, healthResolvers];
+const resolvers: Resolvers[] = [
+  { DateTime: DateTimeScalar },
+  healthResolvers,
+  authResolvers,
+  usersResolvers,
+];
 
 export function createYogaServer(options: { isDev: boolean }) {
   return createYoga({
     schema: createSchema<GraphQLContext>({ typeDefs: loadTypeDefs(), resolvers }),
+    context: buildContext,
     graphqlEndpoint: '/graphql',
     graphiql: options.isDev,
     landingPage: false,

@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { connectDb, disconnectDb } from '../../../config/db.ts';
-import { execute } from '../../../test/graphql.ts';
+import { describe, expect, it } from 'vitest';
+import { disconnectDb } from '../../../config/db.ts';
+import { connectTestDb, useTestDb } from '../../../test/db.ts';
+import { errorCode, execute } from '../../../test/graphql.ts';
 
 interface HealthData {
   health: { status: string; db: 'UP' | 'DOWN'; uptimeSeconds: number; time: string };
@@ -17,15 +18,9 @@ const HEALTH = /* GraphQL */ `
   }
 `;
 
+useTestDb();
+
 describe('health query', () => {
-  beforeAll(async () => {
-    await connectDb(inject('mongoUri'));
-  });
-
-  afterAll(async () => {
-    await disconnectDb();
-  });
-
   it('reports ok with the database UP, without logging in', async () => {
     const result = await execute<HealthData>(HEALTH);
 
@@ -42,13 +37,13 @@ describe('health query', () => {
       const result = await execute<HealthData>(HEALTH);
       expect(result.data?.health.db).toBe('DOWN');
     } finally {
-      await connectDb(inject('mongoUri'));
+      await connectTestDb();
     }
   });
 
   it('rejects an unknown field with GRAPHQL_VALIDATION_FAILED', async () => {
     const result = await execute('query { health { nope } }');
     expect(result.data).toBeUndefined();
-    expect(result.errors?.[0]?.extensions?.code).toBe('GRAPHQL_VALIDATION_FAILED');
+    expect(errorCode(result)).toBe('GRAPHQL_VALIDATION_FAILED');
   });
 });
