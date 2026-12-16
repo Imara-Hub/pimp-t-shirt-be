@@ -4,9 +4,9 @@ import { createTestUser, type TestUser } from '../../../test/factories.ts';
 import type { Role } from '../../../shared/constants/roles.ts';
 import { errorCode, execute } from '../../../test/graphql.ts';
 import { itEnforcesPermissions } from '../../../test/permissions.ts';
-import { login } from '../../auth/service.ts';
+import { login, signUpOwner } from '../../auth/service.ts';
 import { UserModel } from '../../users/model.ts';
-import { createFirstOwner, deactivateUser, updateUser } from '../../users/service.ts';
+import { deactivateUser, updateUser } from '../../users/service.ts';
 import { AuditLogModel } from '../model.ts';
 
 interface EntryView {
@@ -132,13 +132,14 @@ describe('audit entries for staff changes', () => {
     expect((await UserModel.findById(user.id))?.name).toBe('Before');
   });
 
-  it('records the seed script as SYSTEM', async () => {
+  it('records the first Owner as creating their own account at sign-up', async () => {
     await UserModel.deleteMany({});
 
-    const first = await createFirstOwner({ name: 'Founder', phone: '0754000000', pin: '135790' });
+    const { user } = await signUpOwner({ name: 'Founder', phone: '0754000000', pin: '135790' });
 
-    const [entry] = await entriesFor(first.id);
-    expect(entry).toMatchObject({ action: 'USER_CREATED', actorId: null, actorName: 'SYSTEM' });
+    const [entry] = await entriesFor(user.id);
+    expect(entry).toMatchObject({ action: 'USER_CREATED', actorName: 'Founder' });
+    expect(entry?.actorId?.toString()).toBe(user.id);
   });
 
   it('records an automatic lockout after 5 wrong PINs', async () => {

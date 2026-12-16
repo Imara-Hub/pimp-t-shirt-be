@@ -5,19 +5,17 @@ import { notFound } from '../../lib/errors/errors.ts';
 import { hashPin } from '../../lib/pin/pin.ts';
 import { fieldError, parseInput } from '../../lib/validation/validation.ts';
 import type { AuditAction } from '../../shared/constants/audit.ts';
-import { ROLES } from '../../shared/constants/roles.ts';
+import { ROLES, type Role } from '../../shared/constants/roles.ts';
 import { pinSchema } from '../../shared/schemas/pin.ts';
 import { tzPhoneSchema } from '../../shared/schemas/phone.ts';
 import { UserModel, type UserDoc } from './model.ts';
 
 const nameSchema = z.string().trim().min(1, 'is required').max(80, 'must be at most 80 characters');
 
-const createUserSchema = z.object({
-  name: nameSchema,
-  phone: tzPhoneSchema,
-  pin: pinSchema,
-  role: z.enum(ROLES),
-});
+/** Name, phone and PIN of a new account. */
+export const newAccountSchema = z.object({ name: nameSchema, phone: tzPhoneSchema, pin: pinSchema });
+
+const createUserSchema = newAccountSchema.extend({ role: z.enum(ROLES) });
 
 const updateUserSchema = z
   .object({
@@ -29,48 +27,46 @@ const updateUserSchema = z
   })
   .refine((input) => Object.values(input).some((value) => value != null), 'nothing to update');
 
-interface FirstOwnerInput {
+interface NewUser {
   name: string;
   phone: string;
-  pin: string;
+  role: Role;
+  pinHash: string;
 }
 
 export function listUsers(): Promise<UserDoc[]> {
   return UserModel.find().sort({ active: -1, name: 1 }).collation({ locale: 'en', strength: 2 }).exec();
 }
 
-/** Creates a staff account. `actor` is null only for the seed script. */
+/** Creates a staff account. `actor` null records the new user as creating their own account. */
 export async function createUser(actor: UserDoc | null, input: unknown): Promise<UserDoc> {
   const { pin, ...data } = parseInput(createUserSchema, input);
   const pinHash = await hashPin(pin);
-
-  return writeUser(async (session) => {
-    const [user] = await UserModel.create([{ ...data, pinHash }], { session });
-    if (!user) throw new Error('User was not created.');
-    await recordAudit(
-      {
-        actor,
-        action: 'USER_CREATED',
-        entityType: 'USER',
-        entityId: user._id,
-        changes: auditChanges([
-          ['name', null, user.name],
-          ['phone', null, user.phone],
-          ['role', null, user.role],
-        ]),
-      },
-      session,
-    );
-    return user;
-  });
+  return writeUser((session) => insertUser({ ...data, pinHash }, actor, session));
 }
 
-/** Used once, by the seed script, to bootstrap the shop. Refuses if any Owner exists. */
-export async function createFirstOwner(input: FirstOwnerInput): Promise<UserDoc> {
-  if (await UserModel.exists({ role: 'OWNER' })) {
-    throw new Error('An Owner already exists. Create other staff from the app.');
-  }
-  return createUser(null, { ...input, role: 'OWNER' });
+/**
+ * Saves a new user and its USER_CREATED audit entry in the caller's transaction. With `actor` null,
+ * the new user is recorded as the actor (they created their own account).
+ */
+export async function insertUser(data: NewUser, actor: UserDoc | null, session: ClientSession): Promise<UserDoc> {
+  const [user] = await UserModel.create([data], { session });
+  if (!user) throw new Error('User was not created.');
+  await recordAudit(
+    {
+      actor: actor ?? user,
+      action: 'USER_CREATED',
+      entityType: 'USER',
+      entityId: user._id,
+      changes: auditChanges([
+        ['name', null, user.name],
+        ['phone', null, user.phone],
+        ['role', null, user.role],
+      ]),
+    },
+    session,
+  );
+  return user;
 }
 
 export function updateUser(actor: UserDoc, id: string, input: unknown): Promise<UserDoc> {
@@ -127,6 +123,8 @@ async function applyUserChanges(
       user.failedPinAttempts = 0;
       user.lockedUntil = null;
     }
+    // A new PIN or a deactivation logs the user out everywhere; reactivating does not revive old tokens.
+    if (pinHash || changes.active === false) user.sessionVersion += 1;
     await user.save({ session });
     await recordAudit({ actor, action, entityType: 'USER', entityId: user._id, changes: audited }, session);
     return user;

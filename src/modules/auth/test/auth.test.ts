@@ -153,9 +153,95 @@ describe('me', () => {
   it('rejects a token after 12 hours', async () => {
     const { user } = await createTestUser('MANAGER');
     vi.useFakeTimers({ toFake: ['Date'] });
-    const { token } = signToken(user.id);
+    const { token } = signToken(user);
     vi.setSystemTime(Date.now() + 12 * 3_600_000 + 1_000);
 
     expect(errorCode(await execute(ME, { token }))).toBe('UNAUTHENTICATED');
+  });
+});
+
+describe('sign-up of the first Owner', () => {
+  interface SignUpData {
+    signUpOwner: { token: string; expiresAt: string; user: { id: string; name: string; phone: string; role: string } };
+  }
+
+  const SIGN_UP = /* GraphQL */ `
+    mutation SignUp($input: SignUpOwnerInput!) {
+      signUpOwner(input: $input) {
+        token
+        expiresAt
+        user { id name phone role }
+      }
+    }
+  `;
+  const SETUP_STATUS = /* GraphQL */ `
+    query { setupStatus { needsSetup } }
+  `;
+  const OWNER = { name: 'Neema Mushi', phone: '0754 000 000', pin: '135790' };
+
+  function signUp(input: Record<string, string> = OWNER) {
+    return execute<SignUpData>(SIGN_UP, { variables: { input } });
+  }
+
+  async function needsSetup(): Promise<boolean | undefined> {
+    const result = await execute<{ setupStatus: { needsSetup: boolean } }>(SETUP_STATUS);
+    return result.data?.setupStatus.needsSetup;
+  }
+
+  it('says setup is needed while there are no accounts, and not after', async () => {
+    expect(await needsSetup()).toBe(true);
+    await signUp();
+    expect(await needsSetup()).toBe(false);
+  });
+
+  it('creates an Owner and logs them in', async () => {
+    const result = await signUp();
+
+    expect(result.errors).toBeUndefined();
+    expect(result.data?.signUpOwner.user).toMatchObject({ name: 'Neema Mushi', phone: '+255754000000', role: 'OWNER' });
+    const me = await execute<{ me: { name: string } }>(ME, { token: result.data?.signUpOwner.token ?? '' });
+    expect(me.data?.me.name).toBe('Neema Mushi');
+
+    const login = await loginWith('135790', '0754000000');
+    expect(login.errors).toBeUndefined();
+  });
+
+  it('refuses once any account exists', async () => {
+    await createTestUser('CASHIER');
+
+    const result = await signUp();
+
+    expect(errorCode(result)).toBe('FORBIDDEN');
+    expect(result.errors?.[0]?.message).toBe('The shop is already set up. Log in instead.');
+    expect(await UserModel.countDocuments({ role: 'OWNER' })).toBe(0);
+  });
+
+  it('creates exactly one Owner when many sign-ups arrive at once', { timeout: 30_000 }, async () => {
+    const results = await Promise.all(
+      Array.from({ length: 10 }, (_, index) =>
+        signUp({ name: `Owner ${index}`, phone: `07540000${String(index).padStart(2, '0')}`, pin: '1234' }),
+      ),
+    );
+
+    expect(results.filter((result) => result.data?.signUpOwner)).toHaveLength(1);
+    expect(results.filter((result) => errorCode(result) === 'FORBIDDEN')).toHaveLength(9);
+    expect(await UserModel.countDocuments()).toBe(1);
+  });
+
+  it('only accepts a PIN of 4 or 6 digits', async () => {
+    const result = await signUp({ ...OWNER, pin: '12345' });
+
+    expect(errorCode(result)).toBe('BAD_USER_INPUT');
+    expect(result.errors?.[0]?.message).toContain('pin: must be 4 or 6 digits');
+    expect(await needsSetup()).toBe(true);
+  });
+
+  it('rejects a 5-digit PIN at login without counting it', async () => {
+    await createTestUser('CASHIER', { phone: PHONE });
+    const result = await loginWith('12345');
+
+    expect(errorCode(result)).toBe('BAD_USER_INPUT');
+    expect(result.errors?.[0]?.message).toContain('pin: must be 4 or 6 digits');
+    expect((await UserModel.findOne({ phone: '+255712345678' }))?.failedPinAttempts).toBe(0);
   });
 });

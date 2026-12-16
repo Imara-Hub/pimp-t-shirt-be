@@ -7,5 +7,5 @@ export const AUDIT_ENTITY_TYPES = ['USER'] as const;
 
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 
-/** Shown as the actor when no logged-in user made the change (seed script, automatic lockout). */
+/** Shown as the actor when no user made the change (automatic lockout). */
 export const SYSTEM_ACTOR_NAME = 'SYSTEM';

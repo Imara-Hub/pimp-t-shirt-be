@@ -11,6 +11,8 @@ interface UserRecord {
   /** Wrong PINs since the last successful login or lock. */
   failedPinAttempts: number;
   lockedUntil: Date | null;
+  /** Goes up when the PIN changes or the account is deactivated, ending every older token. */
+  sessionVersion: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -24,6 +26,7 @@ const userSchema = new Schema<UserRecord>(
     active: { type: Boolean, required: true, default: true },
     failedPinAttempts: { type: Number, required: true, default: 0 },
     lockedUntil: { type: Date, default: null },
+    sessionVersion: { type: Number, required: true, default: 0 },
   },
   { timestamps: true },
 );

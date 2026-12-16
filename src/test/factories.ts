@@ -24,5 +24,5 @@ export async function createTestUser(
     pin,
     role,
   });
-  return { user, pin, token: signToken(user.id).token };
+  return { user, pin, token: signToken(user).token };
 }

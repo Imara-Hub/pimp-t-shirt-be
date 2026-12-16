@@ -81,7 +81,7 @@ export type CreateUserInput = {
   name: Scalars['String']['input'];
   /** Tanzanian mobile number, e.g. 0712345678. */
   phone: Scalars['String']['input'];
-  /** 4 to 6 digits. */
+  /** 4 or 6 digits. */
   pin: Scalars['String']['input'];
   role: Role;
 };
@@ -112,6 +112,8 @@ export type Mutation = {
   deactivateUser: User;
   /** Public. 5 wrong PINs lock the account for 15 minutes. */
   login: AuthPayload;
+  /** Public, and works only once: creates the first Owner while the shop has no accounts, and logs them in. */
+  signUpOwner: AuthPayload;
   /** Owner only. */
   updateUser: User;
 };
@@ -132,6 +134,11 @@ export type MutationLoginArgs = {
 };
 
 
+export type MutationSignUpOwnerArgs = {
+  input: SignUpOwnerInput;
+};
+
+
 export type MutationUpdateUserArgs = {
   id: Scalars['ID']['input'];
   input: UpdateUserInput;
@@ -145,6 +152,8 @@ export type Query = {
   health: Health;
   /** The logged-in user. */
   me: User;
+  /** Public. */
+  setupStatus: SetupStatus;
   /** All staff accounts, active first, then by name. Owner only. */
   users: Array<User>;
 };
@@ -162,7 +171,21 @@ export type Role =
   | 'OWNER'
   | 'PRINT_OPERATOR';
 
-/** Only the fields you send are changed. Setting a new PIN also unlocks the account. */
+export type SetupStatus = {
+  __typename?: 'SetupStatus';
+  /** True until the first account exists: show sign-up instead of login. */
+  needsSetup: Scalars['Boolean']['output'];
+};
+
+export type SignUpOwnerInput = {
+  name: Scalars['String']['input'];
+  /** Tanzanian mobile number, e.g. 0712345678. */
+  phone: Scalars['String']['input'];
+  /** 4 or 6 digits. */
+  pin: Scalars['String']['input'];
+};
+
+/** Only the fields you send are changed. Setting a new PIN also unlocks the account and logs the user out of every device. */
 export type UpdateUserInput = {
   active?: InputMaybe<Scalars['Boolean']['input']>;
   name?: InputMaybe<Scalars['String']['input']>;
@@ -275,6 +298,8 @@ export type ResolversTypes = {
   Mutation: ResolverTypeWrapper<Record<PropertyKey, never>>;
   Query: ResolverTypeWrapper<Record<PropertyKey, never>>;
   Role: Role;
+  SetupStatus: ResolverTypeWrapper<SetupStatus>;
+  SignUpOwnerInput: SignUpOwnerInput;
   String: ResolverTypeWrapper<Scalars['String']['output']>;
   UpdateUserInput: UpdateUserInput;
   User: ResolverTypeWrapper<UserDoc>;
@@ -296,6 +321,8 @@ export type ResolversParentTypes = {
   LoginInput: LoginInput;
   Mutation: Record<PropertyKey, never>;
   Query: Record<PropertyKey, never>;
+  SetupStatus: SetupStatus;
+  SignUpOwnerInput: SignUpOwnerInput;
   String: Scalars['String']['output'];
   UpdateUserInput: UpdateUserInput;
   User: UserDoc;
@@ -345,6 +372,7 @@ export type MutationResolvers<ContextType = GraphQLContext, ParentType extends R
   createUser?: Resolver<ResolversTypes['User'], ParentType, ContextType, RequireFields<MutationCreateUserArgs, 'input'>>;
   deactivateUser?: Resolver<ResolversTypes['User'], ParentType, ContextType, RequireFields<MutationDeactivateUserArgs, 'id'>>;
   login?: Resolver<ResolversTypes['AuthPayload'], ParentType, ContextType, RequireFields<MutationLoginArgs, 'input'>>;
+  signUpOwner?: Resolver<ResolversTypes['AuthPayload'], ParentType, ContextType, RequireFields<MutationSignUpOwnerArgs, 'input'>>;
   updateUser?: Resolver<ResolversTypes['User'], ParentType, ContextType, RequireFields<MutationUpdateUserArgs, 'id' | 'input'>>;
 };
 
@@ -352,7 +380,12 @@ export type QueryResolvers<ContextType = GraphQLContext, ParentType extends Reso
   auditLog?: Resolver<ResolversTypes['AuditLogPage'], ParentType, ContextType, RequireFields<QueryAuditLogArgs, 'first'>>;
   health?: Resolver<ResolversTypes['Health'], ParentType, ContextType>;
   me?: Resolver<ResolversTypes['User'], ParentType, ContextType>;
+  setupStatus?: Resolver<ResolversTypes['SetupStatus'], ParentType, ContextType>;
   users?: Resolver<Array<ResolversTypes['User']>, ParentType, ContextType>;
+};
+
+export type SetupStatusResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['SetupStatus'] = ResolversParentTypes['SetupStatus']> = {
+  needsSetup?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
 };
 
 export type UserResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['User'] = ResolversParentTypes['User']> = {
@@ -374,6 +407,7 @@ export type Resolvers<ContextType = GraphQLContext> = {
   Health?: HealthResolvers<ContextType>;
   Mutation?: MutationResolvers<ContextType>;
   Query?: QueryResolvers<ContextType>;
+  SetupStatus?: SetupStatusResolvers<ContextType>;
   User?: UserResolvers<ContextType>;
 };
 
