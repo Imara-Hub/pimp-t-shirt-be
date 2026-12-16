@@ -3,6 +3,7 @@ import { signToken } from '../../../lib/jwt/jwt.ts';
 import { useTestDb } from '../../../test/db.ts';
 import { createTestUser } from '../../../test/factories.ts';
 import { errorCode, execute } from '../../../test/graphql.ts';
+import { itEnforcesPermissions } from '../../../test/permissions.ts';
 import { UserModel } from '../../users/model.ts';
 import { deactivateUser } from '../../users/service.ts';
 
@@ -141,9 +142,7 @@ describe('login', () => {
 });
 
 describe('me', () => {
-  it('requires a token', async () => {
-    expect(errorCode(await execute(ME))).toBe('UNAUTHENTICATED');
-  });
+  itEnforcesPermissions([{ permission: 'me', query: ME }]);
 
   it('rejects a tampered token', async () => {
     const { token } = await createTestUser('MANAGER');

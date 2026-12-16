@@ -1,0 +1,55 @@
+enum AuditAction {
+  USER_CREATED
+  USER_UPDATED
+  USER_DEACTIVATED
+  "The account was locked after too many wrong PINs."
+  USER_LOCKED
+}
+
+enum AuditEntityType {
+  USER
+}
+
+"One field's change. Values are shown as text; a PIN change shows only `changed`."
+type AuditChange {
+  field: String!
+  from: String
+  to: String
+}
+
+type AuditLogEntry {
+  id: ID!
+  "Null when the system made the change."
+  actorId: ID
+  "The actor's name at the time, or SYSTEM."
+  actorName: String!
+  action: AuditAction!
+  entityType: AuditEntityType!
+  entityId: ID!
+  changes: [AuditChange!]!
+  reason: String
+  createdAt: DateTime!
+}
+
+input AuditLogFilter {
+  entityType: AuditEntityType
+  entityId: ID
+  actorId: ID
+  action: AuditAction
+  "Inclusive."
+  from: DateTime
+  "Exclusive."
+  to: DateTime
+}
+
+type AuditLogPage {
+  "Newest first."
+  items: [AuditLogEntry!]!
+  "Pass as `after` to get the next page; null on the last page."
+  nextCursor: ID
+}
+
+type Query {
+  "Owner only. `first` is 1 to 200."
+  auditLog(filter: AuditLogFilter, first: Int = 50, after: ID): AuditLogPage!
+}

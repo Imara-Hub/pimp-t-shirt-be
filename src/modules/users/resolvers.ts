@@ -11,8 +11,8 @@ export const usersResolvers: Resolvers = {
   },
   Mutation: {
     createUser: (_parent, { input }, ctx) => {
-      requirePermission(ctx, 'createUser');
-      return createUser(input);
+      const actor = requirePermission(ctx, 'createUser');
+      return createUser(actor, input);
     },
     updateUser: (_parent, { id, input }, ctx) => {
       const actor = requirePermission(ctx, 'updateUser');

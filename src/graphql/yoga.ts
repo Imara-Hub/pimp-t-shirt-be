@@ -2,6 +2,7 @@ import { globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createSchema, createYoga } from 'graphql-yoga';
 import { maskError } from '../lib/errors/errors.ts';
+import { auditResolvers } from '../modules/audit/resolvers.ts';
 import { authResolvers } from '../modules/auth/resolvers.ts';
 import { healthResolvers } from '../modules/health/resolvers.ts';
 import { usersResolvers } from '../modules/users/resolvers.ts';
@@ -22,6 +23,7 @@ const resolvers: Resolvers[] = [
   healthResolvers,
   authResolvers,
   usersResolvers,
+  auditResolvers,
 ];
 
 export function createYogaServer(options: { isDev: boolean }) {

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { useTestDb } from '../../../test/db.ts';
 import { createTestUser, type TestUser } from '../../../test/factories.ts';
 import { errorCode, execute } from '../../../test/graphql.ts';
+import { itEnforcesPermissions } from '../../../test/permissions.ts';
 import { login } from '../../auth/service.ts';
 import { UserModel } from '../model.ts';
 import { createFirstOwner } from '../service.ts';
@@ -168,25 +169,13 @@ describe('staff management', () => {
 });
 
 describe('staff management permissions', () => {
-  const operations = [
-    ['users', USERS, {}],
-    ['createUser', CREATE, { input: newCashier }],
-    ['updateUser', UPDATE, { id: '0123456789abcdef01234567', input: { name: 'X' } }],
-    ['deactivateUser', DEACTIVATE, { id: '0123456789abcdef01234567' }],
-  ] as const;
-
-  it.each(['MANAGER', 'CASHIER', 'PRINT_OPERATOR'] as const)('%s gets FORBIDDEN on every operation', async (role) => {
-    const { token } = await createTestUser(role);
-    for (const [, query, variables] of operations) {
-      expect(errorCode(await execute(query, { token, variables }))).toBe('FORBIDDEN');
-    }
-  });
-
-  it('gives UNAUTHENTICATED without a token', async () => {
-    for (const [, query, variables] of operations) {
-      expect(errorCode(await execute(query, { variables }))).toBe('UNAUTHENTICATED');
-    }
-  });
+  const unknownId = '0123456789abcdef01234567';
+  itEnforcesPermissions([
+    { permission: 'users', query: USERS },
+    { permission: 'createUser', query: CREATE, variables: { input: newCashier } },
+    { permission: 'updateUser', query: UPDATE, variables: { id: unknownId, input: { name: 'X' } } },
+    { permission: 'deactivateUser', query: DEACTIVATE, variables: { id: unknownId } },
+  ]);
 });
 
 describe('createFirstOwner (seed script)', () => {

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { recordAudit } from '../../lib/audit/audit.ts';
 import { unauthenticated } from '../../lib/errors/errors.ts';
 import { signToken, type SignedToken } from '../../lib/jwt/jwt.ts';
 import { hashPin, verifyPin } from '../../lib/pin/pin.ts';
@@ -33,8 +34,16 @@ export async function login(input: unknown): Promise<LoginResult> {
 
   const claim = await claimAttempt(user);
   if (!(await verifyPin(pin, user.pinHash))) {
+    if (!claim.lockedUntil) throw unauthenticated(INVALID_CREDENTIALS);
     // The claim that used up the last try has already locked the account.
-    throw unauthenticated(claim.lockedUntil ? lockedMessage(claim.lockedUntil) : INVALID_CREDENTIALS);
+    await recordAudit({
+      actor: null,
+      action: 'USER_LOCKED',
+      entityType: 'USER',
+      entityId: user._id,
+      reason: `${MAX_FAILED_PINS} wrong PINs in a row`,
+    });
+    throw unauthenticated(lockedMessage(claim.lockedUntil));
   }
 
   await UserModel.updateOne({ _id: user._id }, { failedPinAttempts: 0, lockedUntil: null });

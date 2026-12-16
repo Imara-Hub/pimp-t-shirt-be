@@ -10,6 +10,7 @@ export default defineConfig({
     include: ['src/**/*.test.ts'],
     globalSetup: ['src/test/global-setup.ts'],
     hookTimeout: 120_000,
+    restoreMocks: true,
     env: {
       NODE_ENV: 'test',
       MONGODB_URI: 'mongodb://placeholder-set-by-global-setup',

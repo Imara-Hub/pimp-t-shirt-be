@@ -18,7 +18,7 @@ export async function createTestUser(
 ): Promise<TestUser> {
   sequence += 1;
   const pin = overrides.pin ?? '1234';
-  const user = await createUser({
+  const user = await createUser(null, {
     name: overrides.name ?? `${role} ${sequence}`,
     phone: overrides.phone ?? `07${String(sequence).padStart(8, '0')}`,
     pin,

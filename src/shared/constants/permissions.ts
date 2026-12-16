@@ -7,6 +7,7 @@ export const PERMISSIONS = {
   createUser: ['OWNER'],
   updateUser: ['OWNER'],
   deactivateUser: ['OWNER'],
+  auditLog: ['OWNER'],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
