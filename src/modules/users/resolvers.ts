@@ -1,4 +1,4 @@
-import { requirePermission } from '../../graphql/guards.ts';
+import { hasPermission, requirePermission } from '../../graphql/guards.ts';
 import type { Resolvers } from '../../types/graphql.ts';
 import { createUser, deactivateUser, listUsers, updateUser } from './service.ts';
 
@@ -8,6 +8,10 @@ export const usersResolvers: Resolvers = {
       requirePermission(ctx, 'users');
       return listUsers();
     },
+  },
+  User: {
+    salesThisMonth: (user, _args, ctx) =>
+      hasPermission(ctx, 'staffSales') ? ctx.loaders.salesThisMonth.load(user._id.toString()) : null,
   },
   Mutation: {
     createUser: (_parent, { input }, ctx) => {

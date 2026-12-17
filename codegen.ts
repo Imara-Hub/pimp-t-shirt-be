@@ -13,6 +13,7 @@ const config: CodegenConfig = {
         scalars: { DateTime: 'Date', Money: 'number' },
         mappers: {
           User: '../modules/users/model.ts#UserDoc',
+          StaffSales: '../modules/sales/service.ts#SalesTotals',
           AuditLogEntry: '../modules/audit/model.ts#AuditLogDoc',
           Product: '../modules/catalogue/model.ts#ProductDoc',
           PrintPrice: '../modules/catalogue/model.ts#PrintPriceDoc',
@@ -21,6 +22,8 @@ const config: CodegenConfig = {
           Sale: '../modules/sales/model.ts#SaleDoc',
           SaleLine: '../modules/sales/model.ts#SaleLineRecord',
           PrintOrder: '../modules/print-orders/model.ts#PrintOrderDoc',
+          PrintJob: '../modules/print-orders/model.ts#PrintOrderDoc',
+          Misprint: '../modules/print-orders/model.ts#MisprintRecord',
           PrintOrderLine: '../modules/print-orders/model.ts#PrintLineRecord',
           PrintOrderQuote: '../modules/print-orders/service.ts#Quote',
           Customer: '../modules/customers/model.ts#CustomerDoc',

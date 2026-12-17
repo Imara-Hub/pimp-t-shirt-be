@@ -1,15 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useTestDb } from '../../../test/db.ts';
-import { createTestStock, createTestUser, type TestStock, type TestUser } from '../../../test/factories.ts';
+import { createTestUser, type TestStock, type TestUser } from '../../../test/factories.ts';
 import { errorCode, execute } from '../../../test/graphql.ts';
 import { itEnforcesPermissions } from '../../../test/permissions.ts';
+import { createPrintShop, printOrderInput, type PrintShop } from '../../../test/print-shop.ts';
 import { openTestShift } from '../../../test/shifts.ts';
 import { AuditLogModel } from '../../audit/model.ts';
-import { setPrintPrice, updatePricingSettings } from '../../catalogue/service.ts';
-import { createCustomer } from '../../customers/service.ts';
 import { ShiftModel } from '../../shifts/model.ts';
 import { StockMovementModel, VariantModel } from '../../stock/model.ts';
-import { receiveStock } from '../../stock/service.ts';
 
 interface OrderView {
   id: string;
@@ -53,54 +51,22 @@ useTestDb();
 
 let cashier: TestUser;
 let manager: TestUser;
+let shop: PrintShop;
 let shirt: TestStock;
 let largeId: string;
 let customerId: string;
-let requestCount = 0;
 
 beforeEach(async () => {
   cashier = await createTestUser('CASHIER', { name: 'Asha Juma' });
   manager = await createTestUser('MANAGER', { name: 'Baraka Mollel' });
-  shirt = await createTestStock(manager.user, { price: 15_000, cost: 8_000, onHand: 10, colour: 'Navy blue', size: 'M' });
-  const [large] = await receiveStock(manager.user, {
-    productId: shirt.productId,
-    colour: 'Navy blue',
-    quantities: [{ size: 'L', quantity: 5 }],
-  });
-  largeId = large?.id ?? '';
-  await setPrintPrice(manager.user, { printSize: 'A4', sides: 1, price: 10_000, cost: 3_000 });
-  await setPrintPrice(manager.user, { printSize: 'A4', sides: 2, price: 18_000, cost: 5_500 });
-  await setPrintPrice(manager.user, { printSize: 'A6', sides: 1, price: 4_000, cost: 1_000 });
-  await updatePricingSettings(manager.user, { designFee: 5_000, rushFee: 7_000 });
-  customerId = (await createCustomer({ name: 'Juma Ally', phone: '0712345678' })).id;
+  shop = await createPrintShop(manager.user);
+  ({ shirt, largeId, customerId } = shop);
 });
 
 const as = <TData = Record<string, OrderView>>(user: TestUser, query: string, variables?: Record<string, unknown>) =>
   execute<TData>(query, { token: user.token, variables });
 
-const inAWeek = () => new Date(Date.now() + 7 * 24 * 3_600_000).toISOString();
-
-/** Two M and one L, printed A4 front and back: 3 × (15,000 + 18,000) + 5,000 design fee = 104,000. */
-function orderInput(overrides: Record<string, unknown> = {}) {
-  requestCount += 1;
-  return {
-    clientRequestId: `order-${requestCount}-${Date.now()}`,
-    customerId,
-    productId: shirt.productId,
-    colour: 'navy  BLUE',
-    sizes: [
-      { size: 'L', quantity: 1 },
-      { size: 'M', quantity: 2 },
-    ],
-    placements: [
-      { position: 'FRONT', printSize: 'A4' },
-      { position: 'BACK', printSize: 'A4' },
-    ],
-    dueDate: inAWeek(),
-    payments: [{ method: 'CASH', amount: 52_000 }],
-    ...overrides,
-  };
-}
+const orderInput = (overrides: Record<string, unknown> = {}) => printOrderInput(shop, overrides);
 
 async function order(user: TestUser, overrides: Record<string, unknown> = {}): Promise<OrderView> {
   const result = await as(user, CREATE, { input: orderInput(overrides) });

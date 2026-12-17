@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES } from '../../shared/constants/audit.ts';
 import { PRINT_SIZES, PRODUCT_TYPES, SIZES } from '../../shared/constants/catalogue.ts';
 import { PAYMENT_METHODS } from '../../shared/constants/payments.ts';
-import { PRINT_LINE_KINDS, PRINT_ORDER_STATUSES, PRINT_POSITIONS } from '../../shared/constants/print-orders.ts';
+import { PRINT_LINE_KINDS, PRINT_ORDER_STATUSES, PRINT_POSITIONS, PRINT_STAGES } from '../../shared/constants/print-orders.ts';
 import { ROLES } from '../../shared/constants/roles.ts';
 import { SALE_STATUSES } from '../../modules/sales/model.ts';
 import { SHIFT_STATUSES } from '../../modules/shifts/model.ts';
@@ -28,6 +28,7 @@ const ENUMS: [graphqlName: string, values: readonly string[]][] = [
   ['PrintPosition', PRINT_POSITIONS],
   ['PrintOrderStatus', PRINT_ORDER_STATUSES],
   ['PrintLineKind', PRINT_LINE_KINDS],
+  ['PrintStage', PRINT_STAGES],
 ];
 
 describe('GraphQL enums match the TypeScript constants', () => {

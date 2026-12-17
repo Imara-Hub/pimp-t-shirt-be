@@ -15,3 +15,19 @@ export type PrintLineKind = (typeof PRINT_LINE_KINDS)[number];
 
 /** Share of the total taken up front unless the order says otherwise. */
 export const DEFAULT_DEPOSIT_PERCENT = 50;
+
+/** Where a print order is in the workshop, in order. */
+export const PRINT_STAGES = ['WAITING', 'PRINTING', 'QUALITY_CHECK', 'READY'] as const;
+
+export type PrintStage = (typeof PRINT_STAGES)[number];
+
+/** The moves a job may make: forward one stage, or back to printing when the quality check fails. */
+export const STAGE_MOVES: Record<PrintStage, readonly PrintStage[]> = {
+  WAITING: ['PRINTING'],
+  PRINTING: ['QUALITY_CHECK'],
+  QUALITY_CHECK: ['READY', 'PRINTING'],
+  READY: [],
+};
+
+/** Misprints can only happen while the shirts are on the press or being checked. */
+export const MISPRINT_STAGES: readonly PrintStage[] = ['PRINTING', 'QUALITY_CHECK'];

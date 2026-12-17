@@ -13,8 +13,16 @@ type User {
   phone: String!
   role: Role!
   active: Boolean!
+  "Completed till sales since the 1st of this month, shop time. Owner only; null for others."
+  salesThisMonth: StaffSales
   createdAt: DateTime!
   updatedAt: DateTime!
+}
+
+"How many sales someone made and what they took (refunded sales left out)."
+type StaffSales {
+  count: Int!
+  total: Money!
 }
 
 input CreateUserInput {

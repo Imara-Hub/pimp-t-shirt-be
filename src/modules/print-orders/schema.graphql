@@ -9,6 +9,14 @@ enum PrintOrderStatus {
   CANCELLED
 }
 
+"Where an order is in the workshop, in order."
+enum PrintStage {
+  WAITING
+  PRINTING
+  QUALITY_CHECK
+  READY
+}
+
 enum PrintLineKind {
   "Shirts of one size, each with all the order's prints."
   SHIRT
@@ -54,6 +62,53 @@ type PrintOrderCancellation {
   cancelledAt: DateTime!
 }
 
+type PrintStageEvent {
+  stage: PrintStage!
+  "Why, when given; always given when a quality check failed."
+  note: String
+  actorName: String!
+  at: DateTime!
+}
+
+"Shirts ruined in printing: written off and replaced from the shelf."
+type Misprint {
+  size: Size!
+  sku: String!
+  quantity: Int!
+  reason: String!
+  "Shirt plus print cost of the ruined shirts. Owner and Manager only; null for others."
+  wasteCost: Money
+  actorName: String!
+  at: DateTime!
+}
+
+type PrintSizeQuantity {
+  size: Size!
+  quantity: Int!
+}
+
+"A print order as the workshop sees it: what to print and for whom, with no prices. The id is the order's."
+type PrintJob {
+  id: ID!
+  number: String!
+  customerName: String!
+  productName: String!
+  colour: String!
+  sizes: [PrintSizeQuantity!]!
+  shirtCount: Int!
+  placements: [PrintPlacement!]!
+  designUrl: String
+  notes: String
+  dueDate: DateTime!
+  rush: Boolean!
+  stage: PrintStage!
+  "Past the due date and not ready yet."
+  overdue: Boolean!
+  "Every stage it entered, oldest first."
+  history: [PrintStageEvent!]!
+  misprints: [Misprint!]!
+}
+
 "Shirts from stock printed with the customer's design. Paid with a deposit up front and the balance later."
 type PrintOrder {
   id: ID!
@@ -79,6 +134,9 @@ type PrintOrder {
   "total − paid."
   balance: Money!
   payments: [OrderPayment!]!
+  stage: PrintStage!
+  "Past the due date and not ready yet."
+  overdue: Boolean!
   "Set once cancelled."
   cancellation: PrintOrderCancellation
   createdByName: String!
@@ -157,6 +215,25 @@ input PrintOrderFilter {
   to: DateTime
 }
 
+input MovePrintJobInput {
+  "Forward one stage, or from QUALITY_CHECK back to PRINTING (then a note is required)."
+  stage: PrintStage!
+  note: String
+}
+
+input LogSpoilageInput {
+  size: Size!
+  "At most the order's shirts of that size."
+  quantity: Int!
+  "What went wrong, 3 to 200 characters."
+  reason: String!
+}
+
+input PrintJobFilter {
+  stage: PrintStage
+  overdueOnly: Boolean
+}
+
 extend type Customer {
   "Still to pay on their open print orders."
   balanceOwed: Money!
@@ -167,6 +244,9 @@ type Query {
   "Newest first."
   printOrders(filter: PrintOrderFilter, first: Int! = 50, after: ID): PrintOrderPage!
   printOrder(id: ID!): PrintOrder!
+  "Open orders for the workshop: rush first, then the earliest due."
+  printJobs(filter: PrintJobFilter): [PrintJob!]!
+  printJob(id: ID!): PrintJob!
 }
 
 type Mutation {
@@ -174,6 +254,9 @@ type Mutation {
   createPrintOrder(input: CreatePrintOrderInput!): PrintOrder!
   "Pays toward the balance through your open shift."
   addPrintOrderPayment(id: ID!, input: AddPrintOrderPaymentInput!): PrintOrder!
-  "Owner and Manager. Frees the shirts and pays everything back out of your open shift."
+  "Owner and Manager, while the job is still WAITING. Frees the shirts and pays everything back out of your open shift."
   cancelPrintOrder(id: ID!, input: CancelPrintOrderInput!): PrintOrder!
+  movePrintJob(id: ID!, input: MovePrintJobInput!): PrintJob!
+  "While printing or in the quality check. INSUFFICIENT_STOCK when there is no spare shirt to replace them."
+  logSpoilage(id: ID!, input: LogSpoilageInput!): PrintJob!
 }

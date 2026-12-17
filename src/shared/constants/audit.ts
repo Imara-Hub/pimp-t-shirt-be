@@ -13,6 +13,7 @@ export const AUDIT_ACTIONS = [
   'STOCK_SPOILED',
   'SALE_REFUNDED',
   'PRINT_ORDER_CANCELLED',
+  'MISPRINT_LOGGED',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

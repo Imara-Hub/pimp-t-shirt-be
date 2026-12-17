@@ -5,9 +5,11 @@ import {
   PRINT_LINE_KINDS,
   PRINT_ORDER_STATUSES,
   PRINT_POSITIONS,
+  PRINT_STAGES,
   type PrintLineKind,
   type PrintOrderStatus,
   type PrintPosition,
+  type PrintStage,
 } from '../../shared/constants/print-orders.ts';
 import type { PaymentRecord } from '../sales/model.ts';
 
@@ -36,6 +38,35 @@ export interface OrderPaymentRecord extends PaymentRecord {
   cashierId: Types.ObjectId;
   cashierName: string;
   paidAt: Date;
+}
+
+/** A stage the job entered: who moved it and why, when they said. */
+export interface StageEventRecord {
+  stage: PrintStage;
+  note: string | null;
+  actorId: Types.ObjectId;
+  actorName: string;
+  at: Date;
+}
+
+/** Shirts ruined in printing, written off and replaced from the shelf. */
+export interface MisprintRecord {
+  size: Size;
+  sku: string;
+  quantity: number;
+  reason: string;
+  /** What the ruined shirts cost the shop: shirt plus print, per the order line. */
+  wasteCost: number;
+  actorId: Types.ObjectId;
+  actorName: string;
+  at: Date;
+}
+
+/** The order's production: its stage, how it got there, and what was spoiled on the way. */
+export interface PrintJobRecord {
+  stage: PrintStage;
+  history: StageEventRecord[];
+  misprints: MisprintRecord[];
 }
 
 interface CancellationRecord {
@@ -72,6 +103,7 @@ interface PrintOrderRecord {
   paid: number;
   payments: OrderPaymentRecord[];
   status: PrintOrderStatus;
+  job: PrintJobRecord;
   cancellation: CancellationRecord | null;
   createdById: Types.ObjectId;
   createdByName: string;
@@ -119,6 +151,38 @@ const orderPaymentSchema = new Schema<OrderPaymentRecord>(
 
 const refundSchema = new Schema<PaymentRecord>(paymentFields, { _id: false });
 
+const actorFields = {
+  actorId: { type: Schema.Types.ObjectId, required: true, ref: 'User' },
+  actorName: { type: String, required: true },
+  at: { type: Date, required: true },
+} as const;
+
+const stageEventSchema = new Schema<StageEventRecord>(
+  { stage: { type: String, enum: PRINT_STAGES, required: true }, note: { type: String, default: null }, ...actorFields },
+  { _id: false },
+);
+
+const misprintSchema = new Schema<MisprintRecord>(
+  {
+    size: { type: String, enum: SIZES, required: true },
+    sku: { type: String, required: true },
+    quantity: { type: Number, required: true, min: 1 },
+    reason: { type: String, required: true },
+    wasteCost: { type: Number, required: true, min: 0 },
+    ...actorFields,
+  },
+  { _id: false },
+);
+
+const printJobSchema = new Schema<PrintJobRecord>(
+  {
+    stage: { type: String, enum: PRINT_STAGES, required: true, default: 'WAITING' },
+    history: { type: [stageEventSchema], default: [] },
+    misprints: { type: [misprintSchema], default: [] },
+  },
+  { _id: false },
+);
+
 const cancellationSchema = new Schema<CancellationRecord>(
   {
     reason: { type: String, required: true },
@@ -151,13 +215,15 @@ const printOrderSchema = new Schema<PrintOrderRecord>(
     paid: { type: Number, required: true, min: 0 },
     payments: { type: [orderPaymentSchema], required: true },
     status: { type: String, enum: PRINT_ORDER_STATUSES, required: true, default: 'OPEN' },
+    job: { type: printJobSchema, required: true, default: () => ({}) },
     cancellation: { type: cancellationSchema, default: null },
     createdById: { type: Schema.Types.ObjectId, required: true, ref: 'User' },
     createdByName: { type: String, required: true },
   },
   { timestamps: true },
 );
-printOrderSchema.index({ status: 1, dueDate: 1 });
+// The production queue: open orders by stage, earliest due first.
+printOrderSchema.index({ status: 1, 'job.stage': 1, dueDate: 1 });
 
 export type PrintOrderDoc = HydratedDocument<PrintOrderRecord>;
 

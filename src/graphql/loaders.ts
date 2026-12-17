@@ -2,6 +2,8 @@ import DataLoader from 'dataloader';
 import { ProductModel, type ProductDoc } from '../modules/catalogue/model.ts';
 import { CustomerModel, type CustomerDoc } from '../modules/customers/model.ts';
 import { balancesOwed } from '../modules/print-orders/service.ts';
+import { salesByCashier, type SalesTotals } from '../modules/sales/service.ts';
+import { startOfShopMonth } from '../lib/time/shop-time.ts';
 import { VariantModel, type VariantDoc } from '../modules/stock/model.ts';
 
 /** Batches lookups made while resolving one request, so a list of 100 rows costs one query, not 100. */
@@ -23,6 +25,11 @@ export function createLoaders() {
     balanceOwed: new DataLoader<string, number>(async (ids) => {
       const owed = await balancesOwed(ids);
       return ids.map((id) => owed.get(id) ?? 0);
+    }),
+    /** Each staff member's sales since the 1st of this month; zero when none. */
+    salesThisMonth: new DataLoader<string, SalesTotals>(async (ids) => {
+      const sales = await salesByCashier(ids, startOfShopMonth());
+      return ids.map((id) => sales.get(id) ?? { count: 0, total: 0 });
     }),
   };
 }

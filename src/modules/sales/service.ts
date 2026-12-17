@@ -190,3 +190,23 @@ export async function listSales(actor: UserDoc, input: unknown, seeAll: boolean)
 export async function getSale(actor: UserDoc, id: string, seeAll: boolean): Promise<SaleDoc> {
   return findVisibleOrThrow(SaleModel, id, 'Sale', { field: 'cashierId', actor, seeAll });
 }
+
+export interface SalesTotals {
+  count: number;
+  total: number;
+}
+
+/** Each cashier's completed sales (refunded ones left out) since `from`: how many and what they took. */
+export async function salesByCashier(cashierIds: readonly string[], from: Date): Promise<Map<string, SalesTotals>> {
+  const rows = await SaleModel.aggregate<{ _id: mongoose.Types.ObjectId; count: number; total: number }>([
+    {
+      $match: {
+        cashierId: { $in: cashierIds.map((id) => new mongoose.Types.ObjectId(id)) },
+        status: 'COMPLETED',
+        createdAt: { $gte: from },
+      },
+    },
+    { $group: { _id: '$cashierId', count: { $sum: 1 }, total: { $sum: '$total' } } },
+  ]);
+  return new Map(rows.map((row) => [row._id.toString(), { count: row.count, total: row.total }]));
+}

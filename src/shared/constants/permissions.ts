@@ -3,6 +3,9 @@ import { ROLES, type Role } from './roles.ts';
 /** The people who run the shop. */
 const MANAGERS = ['OWNER', 'MANAGER'] as const satisfies readonly Role[];
 
+/** The workshop: print operators and the people who run the shop. */
+const PRODUCES = ['OWNER', 'MANAGER', 'PRINT_OPERATOR'] as const satisfies readonly Role[];
+
 const SERVES_CUSTOMERS = ['OWNER', 'MANAGER', 'CASHIER'] as const satisfies readonly Role[];
 
 /** The roles that take money: they open shifts and sell. */
@@ -12,6 +15,8 @@ const TAKES_PAYMENT = SERVES_CUSTOMERS;
 export const PERMISSIONS = {
   me: ROLES,
   users: ['OWNER'],
+  /** How much each person sold this month, shown on the Staff page. */
+  staffSales: ['OWNER'],
   createUser: ['OWNER'],
   updateUser: ['OWNER'],
   deactivateUser: ['OWNER'],
@@ -59,6 +64,11 @@ export const PERMISSIONS = {
   cancelPrintOrder: MANAGERS,
   /** Taking less than the usual 50% deposit up front. */
   lowerDeposit: MANAGERS,
+  /** The production queue shows no prices, so print operators can use it. */
+  printJobs: PRODUCES,
+  printJob: PRODUCES,
+  movePrintJob: PRODUCES,
+  logSpoilage: PRODUCES,
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

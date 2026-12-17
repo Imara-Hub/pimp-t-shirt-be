@@ -19,6 +19,7 @@ enum AuditAction {
   "A sale was refunded in full. The reason says why."
   SALE_REFUNDED
   PRINT_ORDER_CANCELLED
+  MISPRINT_LOGGED
 }
 
 enum AuditEntityType {

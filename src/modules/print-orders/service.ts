@@ -12,6 +12,7 @@ import {
   DEFAULT_DEPOSIT_PERCENT,
   PRINT_ORDER_STATUSES,
   PRINT_POSITIONS,
+  type PrintStage,
 } from '../../shared/constants/print-orders.ts';
 import { noteSchema } from '../../shared/schemas/note.ts';
 import { objectIdSchema } from '../../shared/schemas/object-id.ts';
@@ -26,7 +27,13 @@ import { VariantModel } from '../stock/model.ts';
 import { applyStockMovement } from '../stock/service.ts';
 import { colourKey, tidyColour } from '../stock/sku.ts';
 import type { UserDoc } from '../users/model.ts';
-import { PrintOrderModel, type OrderPaymentRecord, type PrintLineRecord, type PrintOrderDoc } from './model.ts';
+import {
+  PrintOrderModel,
+  type OrderPaymentRecord,
+  type PrintLineRecord,
+  type PrintOrderDoc,
+  type StageEventRecord,
+} from './model.ts';
 
 /** What decides the price: the shirt, how many of each size, the prints, rush and the deposit share. */
 const specSchema = z.object({
@@ -233,6 +240,7 @@ async function takeOrder(
           total: quote.total,
           paid,
           payments,
+          job: { stage: 'WAITING', history: [stageEvent('WAITING', actor, null)], misprints: [] },
           createdById: actor._id,
           createdByName: actor.name,
         },
@@ -287,6 +295,9 @@ export async function cancelPrintOrder(actor: UserDoc, id: string, input: unknow
   const { reason } = parseInput(cancelSchema, input);
   return mongoose.connection.transaction(async (session) => {
     const order = await findOpenOrder(id, session);
+    if (order.job.stage !== 'WAITING') {
+      throw appError(ErrorCode.BAD_USER_INPUT, `${order.number} is already being printed, so it cannot be cancelled.`);
+    }
     for (const line of order.lines) {
       if (!line.variantId) continue;
       await applyStockMovement(session, {
@@ -328,8 +339,17 @@ export async function cancelPrintOrder(actor: UserDoc, id: string, input: unknow
   });
 }
 
+/** Who did something on a job, and when. */
+export function actorStamp(actor: UserDoc) {
+  return { actorId: actor._id, actorName: actor.name, at: new Date() };
+}
+
+export function stageEvent(stage: PrintStage, actor: UserDoc, note: string | null): StageEventRecord {
+  return { stage, note, ...actorStamp(actor) };
+}
+
 /** The order, read in the transaction; refused unless it is still open. */
-async function findOpenOrder(id: string, session: ClientSession): Promise<PrintOrderDoc> {
+export async function findOpenOrder(id: string, session: ClientSession): Promise<PrintOrderDoc> {
   const order = await findByIdOrThrow(PrintOrderModel, id, 'Print order', session);
   if (order.status !== 'OPEN') throw appError(ErrorCode.BAD_USER_INPUT, `${order.number} is cancelled.`);
   return order;
