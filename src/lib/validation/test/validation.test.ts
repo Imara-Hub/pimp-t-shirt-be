@@ -1,7 +1,7 @@
 import { GraphQLError } from 'graphql';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { fieldError, parseInput } from '../validation.ts';
+import { fieldError, hasChanges, parseInput } from '../validation.ts';
 
 describe('parseInput', () => {
   const schema = z.object({ name: z.string().min(1), qty: z.number().int().positive() });
@@ -36,3 +36,15 @@ function captureError(run: () => unknown): GraphQLError {
   }
   throw new Error('expected an error');
 }
+
+describe('hasChanges', () => {
+  it('is true when any field was given, false and 0 included', () => {
+    expect(hasChanges({ name: null, active: false })).toBe(true);
+    expect(hasChanges({ price: 0 })).toBe(true);
+  });
+
+  it('is false when every field is null or missing', () => {
+    expect(hasChanges({ name: null, price: undefined })).toBe(false);
+    expect(hasChanges({})).toBe(false);
+  });
+});

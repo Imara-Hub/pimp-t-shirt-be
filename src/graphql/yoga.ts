@@ -4,11 +4,12 @@ import { createSchema, createYoga } from 'graphql-yoga';
 import { maskError } from '../lib/errors/errors.ts';
 import { auditResolvers } from '../modules/audit/resolvers.ts';
 import { authResolvers } from '../modules/auth/resolvers.ts';
+import { catalogueResolvers } from '../modules/catalogue/resolvers.ts';
 import { healthResolvers } from '../modules/health/resolvers.ts';
 import { usersResolvers } from '../modules/users/resolvers.ts';
 import type { Resolvers } from '../types/graphql.ts';
 import { buildContext, type GraphQLContext } from './context.ts';
-import { DateTimeScalar } from './scalars.ts';
+import { DateTimeScalar, MoneyScalar } from './scalars.ts';
 
 const srcDir = join(import.meta.dirname, '..');
 
@@ -19,11 +20,12 @@ function loadTypeDefs(): string[] {
 }
 
 const resolvers: Resolvers[] = [
-  { DateTime: DateTimeScalar },
+  { DateTime: DateTimeScalar, Money: MoneyScalar },
   healthResolvers,
   authResolvers,
   usersResolvers,
   auditResolvers,
+  catalogueResolvers,
 ];
 
 export function createYogaServer(options: { isDev: boolean }) {

@@ -41,8 +41,9 @@ export function notFound(entity: string): GraphQLError {
 
 /**
  * Yoga error mask. Errors with a public code, and errors created by graphql-js/Yoga themselves
- * (parse, validation, bad request), reach the client unchanged. Anything else becomes
- * INTERNAL_SERVER_ERROR; in dev the original message is kept for debugging.
+ * (parse, validation, bad request), reach the client unchanged. A variable of the wrong type
+ * (e.g. 99.9 for an Int) becomes BAD_USER_INPUT. Anything else becomes INTERNAL_SERVER_ERROR;
+ * in dev the original message is kept for debugging.
  */
 export function maskError(error: unknown, message: string, isDev = false): Error {
   const located = error instanceof GraphQLError ? error : null;
@@ -50,6 +51,12 @@ export function maskError(error: unknown, message: string, isDev = false): Error
 
   const isPublic = original instanceof GraphQLError && PUBLIC_CODES.has(original.extensions.code);
   if (located && (original === located || isPublic)) return located;
+
+  // graphql-js wraps its own scalar error when it rejects a variable, before any resolver runs
+  // (so there is no path). We never throw a GraphQLError without a code ourselves.
+  if (located && !located.path && original instanceof GraphQLError && original.extensions.code === undefined) {
+    return appError(ErrorCode.BAD_USER_INPUT, located.message, { nodes: located.nodes ?? null });
+  }
 
   console.error(original);
   return appError(

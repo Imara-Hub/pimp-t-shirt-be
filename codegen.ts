@@ -10,10 +10,12 @@ const config: CodegenConfig = {
         useTypeImports: true,
         enumsAsTypes: true,
         contextType: '../graphql/context.ts#GraphQLContext',
-        scalars: { DateTime: 'Date' },
+        scalars: { DateTime: 'Date', Money: 'number' },
         mappers: {
           User: '../modules/users/model.ts#UserDoc',
           AuditLogEntry: '../modules/audit/model.ts#AuditLogDoc',
+          Product: '../modules/catalogue/model.ts#ProductDoc',
+          PrintPrice: '../modules/catalogue/model.ts#PrintPriceDoc',
         },
       },
     },

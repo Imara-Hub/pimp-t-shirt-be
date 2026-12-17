@@ -27,3 +27,27 @@ export const DateTimeScalar = new GraphQLScalarType<Date, string>({
     return parseDate(ast.kind === Kind.STRING ? ast.value : null);
   },
 });
+
+function parseMoney(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
+    throw appError(ErrorCode.BAD_USER_INPUT, 'Money must be a whole number of TZS.');
+  }
+  return value;
+}
+
+/** Whole TZS. Unlike Int (max about 2.1 billion), it holds any safe integer, so large report totals fit. */
+export const MoneyScalar = new GraphQLScalarType<number, number>({
+  name: 'Money',
+  description: 'Whole TZS, e.g. 15000. Never a fraction.',
+  serialize(value) {
+    // Output comes from our own code, so a bad value is a server bug, not bad user input.
+    if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
+      throw new TypeError(`Money cannot serialize ${String(value)}.`);
+    }
+    return value;
+  },
+  parseValue: parseMoney,
+  parseLiteral(ast) {
+    return parseMoney(ast.kind === Kind.INT ? Number(ast.value) : null);
+  },
+});

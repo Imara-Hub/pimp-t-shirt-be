@@ -3,14 +3,13 @@ import { z } from 'zod';
 import { auditChanges, recordAudit } from '../../lib/audit/audit.ts';
 import { notFound } from '../../lib/errors/errors.ts';
 import { hashPin } from '../../lib/pin/pin.ts';
-import { fieldError, parseInput } from '../../lib/validation/validation.ts';
+import { fieldError, hasChanges, parseInput } from '../../lib/validation/validation.ts';
 import type { AuditAction } from '../../shared/constants/audit.ts';
 import { ROLES, type Role } from '../../shared/constants/roles.ts';
+import { nameSchema } from '../../shared/schemas/name.ts';
 import { pinSchema } from '../../shared/schemas/pin.ts';
 import { tzPhoneSchema } from '../../shared/schemas/phone.ts';
 import { UserModel, type UserDoc } from './model.ts';
-
-const nameSchema = z.string().trim().min(1, 'is required').max(80, 'must be at most 80 characters');
 
 /** Name, phone and PIN of a new account. */
 export const newAccountSchema = z.object({ name: nameSchema, phone: tzPhoneSchema, pin: pinSchema });
@@ -25,7 +24,7 @@ const updateUserSchema = z
     role: z.enum(ROLES).nullish(),
     active: z.boolean().nullish(),
   })
-  .refine((input) => Object.values(input).some((value) => value != null), 'nothing to update');
+  .refine(hasChanges, 'nothing to update');
 
 interface NewUser {
   name: string;
