@@ -11,7 +11,13 @@ interface AuthContext {
   loaders: Loaders;
 }
 
-export type GraphQLContext = YogaInitialContext & AuthContext;
+/** What the HTTP layer hands every request. */
+export interface ServerContext {
+  /** The caller's address, for limits such as login attempts. */
+  clientAddress?: string | undefined;
+}
+
+export type GraphQLContext = YogaInitialContext & ServerContext & AuthContext;
 
 /**
  * Reads `Authorization: Bearer <token>` and loads the user fresh from the DB, so a deactivated

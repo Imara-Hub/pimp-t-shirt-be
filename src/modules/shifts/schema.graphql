@@ -1,0 +1,79 @@
+enum PaymentMethod {
+  CASH
+  MPESA
+  MIXX_BY_YAS
+  AIRTEL_MONEY
+  HALOPESA
+  BANK
+}
+
+enum ShiftStatus {
+  OPEN
+  CLOSED
+}
+
+type PaymentTotal {
+  method: PaymentMethod!
+  "Can be negative: refunds paid out in a shift are taken off it."
+  amount: Money!
+}
+
+"One person's time at the till, from the cash they started with to the cash they counted at the end."
+type Shift {
+  id: ID!
+  userName: String!
+  status: ShiftStatus!
+  openedAt: DateTime!
+  closedAt: DateTime
+  closedByName: String
+  "Cash in the drawer at the start."
+  openingFloat: Money!
+  salesCount: Int!
+  refundsCount: Int!
+  "Money taken less refunds paid out, for every method in the usual order."
+  takings: [PaymentTotal!]!
+  "Opening float plus cash taken, less cash refunded. Fixed when the shift closes."
+  expectedCash: Money!
+  countedCash: Money
+  "countedCash − expectedCash: above 0 the drawer has extra, below 0 it is short. Null while open."
+  cashDifference: Money
+  note: String
+}
+
+type ShiftPage {
+  items: [Shift!]!
+  nextCursor: ID
+}
+
+input OpenShiftInput {
+  openingFloat: Money!
+}
+
+input CloseShiftInput {
+  "The cash actually in the drawer."
+  countedCash: Money!
+  "Up to 200 characters, e.g. why the cash is short."
+  note: String
+}
+
+input ShiftFilter {
+  "Owner and Manager only; others always see their own."
+  userId: ID
+  status: ShiftStatus
+}
+
+type Query {
+  "Your open shift, or null. Owner, Manager and Cashier."
+  myShift: Shift
+  "Newest first. Owner and Manager see everyone's; a Cashier sees their own."
+  shifts(filter: ShiftFilter, first: Int! = 50, after: ID): ShiftPage!
+  "Owner and Manager: any shift. Cashier: their own."
+  shift(id: ID!): Shift!
+}
+
+type Mutation {
+  "Starts your shift. Refused if you already have one open."
+  openShift(input: OpenShiftInput!): Shift!
+  "Ends a shift with the counted cash. Your own; Owner and Manager can close anyone's forgotten shift."
+  closeShift(id: ID!, input: CloseShiftInput!): Shift!
+}

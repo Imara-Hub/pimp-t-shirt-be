@@ -11,11 +11,14 @@ export const AUDIT_ACTIONS = [
   'STOCK_RECEIVED',
   'STOCK_ADJUSTED',
   'STOCK_SPOILED',
+  'SALE_REFUNDED',
+  'PRINT_ORDER_CANCELLED',
+  'MISPRINT_LOGGED',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
-export const AUDIT_ENTITY_TYPES = ['USER', 'PRODUCT', 'PRINT_PRICE', 'PRICING', 'VARIANT'] as const;
+export const AUDIT_ENTITY_TYPES = ['USER', 'PRODUCT', 'PRINT_PRICE', 'PRICING', 'VARIANT', 'SALE', 'PRINT_ORDER'] as const;
 
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 

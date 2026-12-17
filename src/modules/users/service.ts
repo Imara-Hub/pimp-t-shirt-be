@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import mongoose, { type ClientSession } from 'mongoose';
 import { z } from 'zod';
 import { auditChanges, recordAudit } from '../../lib/audit/audit.ts';
@@ -161,4 +162,20 @@ async function writeUser(write: (session: ClientSession) => Promise<UserDoc>): P
     }
     throw error;
   }
+}
+
+const resetPinSchema = z.object({ phone: tzPhoneSchema });
+
+/**
+ * The way back in for an Owner who forgot their PIN, run on the server (`yarn reset-pin <phone>`), since only an Owner
+ * can reset PINs in the app. Sets a random 6-digit PIN, unlocks the account and logs it out everywhere, like any PIN
+ * change, recorded in the audit log as the Owner's own change. The Owner then picks their own PIN on the Staff page.
+ */
+export async function resetOwnerPin(phone: string): Promise<{ name: string; pin: string }> {
+  const parsed = parseInput(resetPinSchema, { phone });
+  const owner = await UserModel.findOne({ phone: parsed.phone, role: 'OWNER', active: true });
+  if (!owner) throw fieldError('phone', 'No active Owner has this phone number.');
+  const pin = randomInt(0, 1_000_000).toString().padStart(6, '0');
+  await updateUser(owner, owner.id, { pin });
+  return { name: owner.name, pin };
 }

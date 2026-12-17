@@ -23,6 +23,11 @@ describe('parseEnv', () => {
     expect(() => parseEnv({ ...valid, JWT_SECRET: '' })).toThrow(/JWT_SECRET/);
   });
 
+  it('keeps the Cloudinary settings optional, but checks them when given', () => {
+    expect(parseEnv(valid).CLOUDINARY_API_KEY).toBeUndefined();
+    expect(() => parseEnv({ ...valid, CLOUDINARY_API_KEY: 'abc' })).toThrow(/CLOUDINARY_API_KEY: digits only/);
+  });
+
   it('coerces PORT to a number', () => {
     expect(parseEnv({ ...valid, PORT: '8080' }).PORT).toBe(8080);
   });

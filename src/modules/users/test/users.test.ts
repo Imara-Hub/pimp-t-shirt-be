@@ -4,7 +4,9 @@ import { createTestUser, type TestUser } from '../../../test/factories.ts';
 import { errorCode, execute } from '../../../test/graphql.ts';
 import { itEnforcesPermissions } from '../../../test/permissions.ts';
 import { login } from '../../auth/service.ts';
+import { AuditLogModel } from '../../audit/model.ts';
 import { UserModel } from '../model.ts';
+import { resetOwnerPin } from '../service.ts';
 
 interface UserView {
   id: string;
@@ -201,5 +203,30 @@ describe('staff management permissions', () => {
 describe('PIN rule for new and changed PINs', () => {
   it.each(['12345', '123', '1234567'])('refuses %s: a PIN must be 4 or 6 digits', async (pin) => {
     await expect(createTestUser('CASHIER', { pin })).rejects.toThrow('pin: must be 4 or 6 digits');
+  });
+});
+
+describe('resetOwnerPin (yarn reset-pin)', () => {
+  it('gives the Owner a new 6-digit PIN that works, unlocks them, ends old sessions and audits it', async () => {
+    const owner = await createTestUser('OWNER', { phone: '0754000000', pin: '1234' });
+    await UserModel.updateOne({ _id: owner.user._id }, { failedPinAttempts: 5, lockedUntil: new Date(Date.now() + 60_000) });
+
+    const { name, pin } = await resetOwnerPin('0754 000 000');
+
+    expect(name).toBe(owner.user.name);
+    expect(pin).toMatch(/^\d{6}$/);
+    await expect(login({ phone: '0754000000', pin: '1234' })).rejects.toThrow();
+    expect((await login({ phone: '0754000000', pin })).user.id).toBe(owner.user.id);
+    expect(errorCode(await execute('{ me { id } }', { token: owner.token }))).toBe('UNAUTHENTICATED');
+    expect(await AuditLogModel.findOne({ action: 'USER_UPDATED', entityId: owner.user._id }).lean()).toMatchObject({
+      actorName: owner.user.name,
+      changes: [{ field: 'pin', to: 'changed' }],
+    });
+  });
+
+  it('only resets an active Owner', async () => {
+    await createTestUser('CASHIER', { phone: '0712345678' });
+    await expect(resetOwnerPin('0712345678')).rejects.toThrow('No active Owner has this phone number.');
+    await expect(resetOwnerPin('0799999999')).rejects.toThrow('No active Owner has this phone number.');
   });
 });

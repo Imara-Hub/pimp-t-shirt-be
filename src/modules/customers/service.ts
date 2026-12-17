@@ -1,7 +1,7 @@
 import type { QueryFilter } from 'mongoose';
 import { z } from 'zod';
 import { findByIdOrThrow, isDuplicateKey } from '../../lib/db/find.ts';
-import { pageArgs, toPage, type Page } from '../../lib/pagination/pagination.ts';
+import { findPage, pageArgs, type Page } from '../../lib/pagination/pagination.ts';
 import { searchPattern, searchSchema } from '../../lib/search/search.ts';
 import { fieldError, hasChanges, parseInput } from '../../lib/validation/validation.ts';
 import { nameSchema } from '../../shared/schemas/name.ts';
@@ -25,12 +25,7 @@ const listCustomersSchema = z.object({ search: searchSchema, ...pageArgs });
 export async function listCustomers(input: unknown): Promise<Page<CustomerDoc>> {
   const { search, first, after } = parseInput(listCustomersSchema, input);
   const query: QueryFilter<CustomerDoc> = search ? { $or: searchClauses(search) } : {};
-  if (after) query._id = { $lt: after };
-  const rows = await CustomerModel.find(query)
-    .sort({ _id: -1 })
-    .limit(first + 1)
-    .exec();
-  return toPage(rows, first);
+  return findPage(CustomerModel, query, { first, after });
 }
 
 /**

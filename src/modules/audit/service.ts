@@ -1,6 +1,6 @@
 import type { QueryFilter } from 'mongoose';
 import { z } from 'zod';
-import { pageArgs, toPage, type Page } from '../../lib/pagination/pagination.ts';
+import { createdBetween, findPage, pageArgs, type Page } from '../../lib/pagination/pagination.ts';
 import { parseInput } from '../../lib/validation/validation.ts';
 import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES } from '../../shared/constants/audit.ts';
 import { objectIdSchema } from '../../shared/schemas/object-id.ts';
@@ -29,11 +29,7 @@ export async function listAuditLog(input: unknown): Promise<Page<AuditLogDoc>> {
   if (filter?.entityId) query.entityId = filter.entityId;
   if (filter?.actorId) query.actorId = filter.actorId;
   if (filter?.action) query.action = filter.action;
-  if (filter?.from || filter?.to) {
-    query.createdAt = { ...(filter.from ? { $gte: filter.from } : {}), ...(filter.to ? { $lt: filter.to } : {}) };
-  }
-  if (after) query._id = { $lt: after };
-
-  const rows = await AuditLogModel.find(query).sort({ _id: -1 }).limit(first + 1).exec();
-  return toPage(rows, first);
+  const created = createdBetween(filter?.from, filter?.to);
+  if (created) query.createdAt = created;
+  return findPage(AuditLogModel, query, { first, after });
 }

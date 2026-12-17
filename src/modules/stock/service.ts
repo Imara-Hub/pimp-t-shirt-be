@@ -3,13 +3,14 @@ import { z } from 'zod';
 import { auditChanges, recordAudit } from '../../lib/audit/audit.ts';
 import { findByIdOrThrow } from '../../lib/db/find.ts';
 import { appError, ErrorCode, notFound } from '../../lib/errors/errors.ts';
-import { pageArgs, toPage, type Page } from '../../lib/pagination/pagination.ts';
+import { findPage, pageArgs, type Page } from '../../lib/pagination/pagination.ts';
 import { searchPattern, searchSchema } from '../../lib/search/search.ts';
 import { noteSchema } from '../../shared/schemas/note.ts';
 import { fieldError, parseInput } from '../../lib/validation/validation.ts';
 import { SIZES, type Size } from '../../shared/constants/catalogue.ts';
 import { ADJUST_REASONS, MAX_STOCK_QUANTITY, STOCK_REASONS, type StockReason } from '../../shared/constants/stock.ts';
 import { objectIdSchema } from '../../shared/schemas/object-id.ts';
+import { distinct, quantitySchema } from '../../shared/schemas/quantity.ts';
 import { ProductModel } from '../catalogue/model.ts';
 import { getProduct } from '../catalogue/service.ts';
 import type { UserDoc } from '../users/model.ts';
@@ -101,12 +102,6 @@ async function refusal(session: ClientSession, variantId: string, reason: StockR
   });
 }
 
-const quantitySchema = z
-  .number()
-  .int('must be a whole number')
-  .min(1, 'must be at least 1')
-  .max(MAX_STOCK_QUANTITY, `must be at most ${MAX_STOCK_QUANTITY}`);
-
 const colourSchema = z
   .string()
   .transform(tidyColour)
@@ -120,7 +115,7 @@ const receiveStockSchema = z.object({
   quantities: z
     .array(z.object({ size: z.enum(SIZES), quantity: quantitySchema }))
     .min(1, 'add at least one size')
-    .refine((lines) => new Set(lines.map((line) => line.size)).size === lines.length, 'list each size only once'),
+    .refine(distinct('size'), 'list each size only once'),
   note: noteSchema.nullish(),
 });
 
@@ -135,6 +130,7 @@ const adjustStockSchema = z
       .max(MAX_STOCK_QUANTITY, `must be at most ${MAX_STOCK_QUANTITY}`)
       .refine((quantity) => quantity !== 0, 'cannot be 0'),
     note: noteSchema.min(3, 'say why, in at least 3 characters'),
+    expectedOnHand: z.number().int().min(0).nullish(),
   })
   .refine((input) => input.reason !== 'SPOILAGE' || input.quantity > 0, {
     path: ['quantity'],
@@ -195,10 +191,18 @@ export async function receiveStock(actor: UserDoc, input: unknown): Promise<Vari
 
 /** A count correction (ADJUST, up or down) or spoiled shirts written off (SPOILAGE). A note is required. */
 export async function adjustStock(actor: UserDoc, input: unknown): Promise<VariantDoc> {
-  const { variantId, reason, quantity, note } = parseInput(adjustStockSchema, input);
+  const { variantId, reason, quantity, note, expectedOnHand } = parseInput(adjustStockSchema, input);
 
   return mongoose.connection.transaction(async (session) => {
     const before = await findByIdOrThrow(VariantModel, variantId, STOCK_ITEM, session);
+    // A count is worked out from the figure on screen; if a sale or delivery changed it meanwhile, the change sent
+    // would be wrong. Read and write share the transaction, so a sale landing in between makes this retry and fail here.
+    if (expectedOnHand != null && before.onHand !== expectedOnHand) {
+      throw appError(
+        ErrorCode.BAD_USER_INPUT,
+        `${before.sku} changed to ${before.onHand} on hand while you were counting. Check the shelf against the new figure and save again.`,
+      );
+    }
     const after = await applyStockMovement(session, { variantId, reason, quantity, actor, note });
     await recordAudit(
       {
@@ -259,9 +263,7 @@ export async function listStockMovements(input: unknown): Promise<Page<StockMove
   if (filter?.variantId) query.variantId = filter.variantId;
   if (filter?.productId) query.productId = filter.productId;
   if (filter?.reason) query.reason = filter.reason;
-  if (after) query._id = { $lt: after };
-  const rows = await StockMovementModel.find(query).sort({ _id: -1 }).limit(first + 1).exec();
-  return toPage(rows, first);
+  return findPage(StockMovementModel, query, { first, after });
 }
 
 /** Shirts that can still be sold or reserved. */

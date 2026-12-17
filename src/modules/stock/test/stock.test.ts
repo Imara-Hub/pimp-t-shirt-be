@@ -213,6 +213,20 @@ describe('adjustStock', () => {
     ]);
   });
 
+  it('refuses a count made against a figure that has since changed, and applies one that still matches', async () => {
+    const variant = await stockOf(10);
+    // Counted 7 against the 10 on screen, but a sale took the shelf to 9 meanwhile: a −3 change would wrongly leave 6.
+    await adjust({ variantId: variant.id, reason: 'SPOILAGE', quantity: 1, note: 'Stand-in for a sale' });
+    const stale = await adjust({ variantId: variant.id, reason: 'ADJUST', quantity: -3, note: 'Counted 7', expectedOnHand: 10 });
+    expect(stale.errors?.[0]?.message).toBe(
+      'RN1-BLACK-M changed to 9 on hand while you were counting. Check the shelf against the new figure and save again.',
+    );
+    expect((await VariantModel.findById(variant.id).lean())?.onHand).toBe(9);
+
+    const fresh = await adjust({ variantId: variant.id, reason: 'ADJUST', quantity: -2, note: 'Counted 7', expectedOnHand: 9 });
+    expect(fresh.data?.adjustStock.onHand).toBe(7);
+  });
+
   it('writes off spoiled shirts as STOCK_SPOILED', async () => {
     const variant = await stockOf(10);
     const result = await adjust({ variantId: variant.id, reason: 'SPOILAGE', quantity: 2, note: 'Ink stain' });

@@ -6,6 +6,10 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65_535).default(4000),
   MONGODB_URI: z.string().regex(/^mongodb(\+srv)?:\/\//, 'must start with mongodb:// or mongodb+srv://'),
   JWT_SECRET: z.string().min(32, 'must be at least 32 characters'),
+  // Design uploads go straight from the browser to Cloudinary; leave these out to turn uploads off.
+  CLOUDINARY_CLOUD_NAME: z.string().regex(/^[\w-]+$/, 'letters, digits, - and _ only').optional(),
+  CLOUDINARY_API_KEY: z.string().regex(/^\d+$/, 'digits only').optional(),
+  CLOUDINARY_API_SECRET: z.string().min(10, 'looks too short').optional(),
 });
 
 type Env = z.infer<typeof envSchema>;

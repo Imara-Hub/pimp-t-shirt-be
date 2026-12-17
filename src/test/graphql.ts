@@ -7,12 +7,16 @@ interface ExecuteOptions {
   variables?: Record<string, unknown> | undefined;
   /** Sent as `Authorization: Bearer <token>`. */
   token?: string | undefined;
+  /** The caller's address; each call gets its own unless a test needs them to share one. */
+  clientAddress?: string | undefined;
 }
+
+let calls = 0;
 
 /** Runs one GraphQL operation against the real Yoga server, without opening a port. */
 export async function execute<TData = Record<string, unknown>>(
   query: string,
-  { variables, token }: ExecuteOptions = {},
+  { variables, token, clientAddress = `test-${++calls}` }: ExecuteOptions = {},
 ): Promise<ExecutionResult<TData>> {
   const response = await yoga.fetch('http://test/graphql', {
     method: 'POST',
@@ -21,7 +25,7 @@ export async function execute<TData = Record<string, unknown>>(
       ...(token ? { authorization: `Bearer ${token}` } : {}),
     },
     body: JSON.stringify({ query, variables }),
-  });
+  }, { clientAddress });
   return (await response.json()) as ExecutionResult<TData>;
 }
 

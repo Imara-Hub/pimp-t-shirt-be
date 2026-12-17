@@ -26,3 +26,8 @@ export async function nextSequence(name: string, session: ClientSession): Promis
   if (!counter) throw new Error(`Counter ${name} was not updated.`);
   return counter.seq;
 }
+
+/** The next document number in a sequence, e.g. S-000001 for `nextNumber('sale', 'S', session)`. */
+export async function nextNumber(name: string, prefix: string, session: ClientSession): Promise<string> {
+  return `${prefix}-${String(await nextSequence(name, session)).padStart(6, '0')}`;
+}
