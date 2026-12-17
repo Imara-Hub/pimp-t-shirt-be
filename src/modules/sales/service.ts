@@ -1,16 +1,21 @@
 import mongoose, { type QueryFilter } from 'mongoose';
 import { z } from 'zod';
 import { auditChanges, recordAudit } from '../../lib/audit/audit.ts';
-import { nextSequence } from '../../lib/counters/counters.ts';
-import { findByIdOrThrow, findVisibleOrThrow, isDuplicateKey, ownerScope } from '../../lib/db/find.ts';
+import { nextNumber } from '../../lib/counters/counters.ts';
+import {
+  findByIdOrThrow,
+  findRequestRetry,
+  findVisibleOrThrow,
+  ownerScope,
+  runOncePerRequest,
+} from '../../lib/db/find.ts';
 import { appError, ErrorCode, notFound } from '../../lib/errors/errors.ts';
 import { createdBetween, findPage, pageArgs, type Page } from '../../lib/pagination/pagination.ts';
 import { fieldError, parseInput } from '../../lib/validation/validation.ts';
-import { PAYMENT_METHODS } from '../../shared/constants/payments.ts';
-import { MAX_STOCK_QUANTITY } from '../../shared/constants/stock.ts';
-import { moneySchema } from '../../shared/schemas/money.ts';
 import { noteSchema } from '../../shared/schemas/note.ts';
 import { objectIdSchema } from '../../shared/schemas/object-id.ts';
+import { clientRequestIdSchema, paymentsSchema, sumAmounts } from '../../shared/schemas/payment.ts';
+import { quantitySchema } from '../../shared/schemas/quantity.ts';
 import { ProductModel } from '../catalogue/model.ts';
 import { CustomerModel } from '../customers/model.ts';
 import { chargeOpenShift } from '../shifts/service.ts';
@@ -20,22 +25,13 @@ import type { UserDoc } from '../users/model.ts';
 import { SALE_STATUSES, SaleModel, type PaymentRecord, type SaleDoc, type SaleLineRecord } from './model.ts';
 
 const createSaleSchema = z.object({
-  clientRequestId: z.string().trim().min(8).max(64),
+  clientRequestId: clientRequestIdSchema,
   customerId: objectIdSchema.nullish(),
   lines: z
-    .array(z.object({ variantId: objectIdSchema, quantity: z.number().int().min(1).max(MAX_STOCK_QUANTITY) }))
+    .array(z.object({ variantId: objectIdSchema, quantity: quantitySchema }))
     .min(1, 'add at least one item')
     .max(50),
-  payments: z
-    .array(
-      z.object({
-        method: z.enum(PAYMENT_METHODS),
-        amount: moneySchema.min(1, 'must be more than 0'),
-        reference: z.string().trim().max(40).nullish(),
-      }),
-    )
-    .min(1, 'add how the customer paid')
-    .max(6),
+  payments: paymentsSchema.min(1, 'add how the customer paid'),
 });
 
 const refundSaleSchema = z.object({ reason: noteSchema.min(3, 'say why, in at least 3 characters') });
@@ -60,70 +56,49 @@ const listSalesSchema = z.object({
  */
 export async function createSale(actor: UserDoc, input: unknown): Promise<SaleDoc> {
   const data = parseInput(createSaleSchema, input);
-  const earlier = await findRetry(actor, data.clientRequestId);
-  if (earlier) return earlier;
-
-  try {
-    return await mongoose.connection.transaction(async (session) => {
-      const lines = await priceLines(mergeLines(data.lines), session);
-      const total = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
-      const paid = data.payments.reduce((sum, payment) => sum + payment.amount, 0);
-      if (paid !== total) throw fieldError('payments', `Payments add up to ${paid} but the sale is ${total}.`);
-      if (data.customerId && !(await CustomerModel.exists({ _id: data.customerId }).session(session))) {
-        throw notFound('Customer');
-      }
-      // Cash has no transaction id; anything typed there is dropped.
-      const payments: PaymentRecord[] = data.payments.map(({ method, amount, reference }) => ({
-        method,
-        amount,
-        reference: method === 'CASH' ? null : reference || null,
-      }));
-
-      const shift = await chargeOpenShift(session, actor, payments, 1);
-      const number = `S-${String(await nextSequence('sale', session)).padStart(6, '0')}`;
-      for (const line of lines) {
-        await applyStockMovement(session, {
-          variantId: line.variantId.toString(),
-          reason: 'SALE',
-          quantity: line.quantity,
-          actor,
-          note: number,
-        });
-      }
-      const [sale] = await SaleModel.create(
-        [
-          {
-            number,
-            clientRequestId: data.clientRequestId,
-            shiftId: shift._id,
-            cashierId: actor._id,
-            cashierName: actor.name,
-            customerId: data.customerId ?? null,
-            lines,
-            payments,
-            total,
-          },
-        ],
-        { session },
-      );
-      if (!sale) throw new Error('Sale was not created.');
-      return sale;
-    });
-  } catch (error) {
-    // Two copies of the same request raced: the other one won, so this one returns its sale.
-    const winner = isDuplicateKey(error) ? await findRetry(actor, data.clientRequestId) : null;
-    if (winner) return winner;
-    throw error;
-  }
-}
-
-/** The sale an earlier attempt of this request made, if any. Someone else's id is refused, never returned. */
-async function findRetry(actor: UserDoc, clientRequestId: string): Promise<SaleDoc | null> {
-  const sale = await SaleModel.findOne({ clientRequestId }).exec();
-  if (sale && !sale.cashierId.equals(actor._id)) {
-    throw fieldError('clientRequestId', 'This request id was already used by another sale.');
-  }
-  return sale;
+  return runOncePerRequest(
+    () => findRequestRetry(SaleModel, data.clientRequestId, { field: 'cashierId', actor }),
+    () =>
+      mongoose.connection.transaction(async (session) => {
+        const lines = await priceLines(mergeLines(data.lines), session);
+        const total = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
+        const paid = sumAmounts(data.payments);
+        if (paid !== total) throw fieldError('payments', `Payments add up to ${paid} but the sale is ${total}.`);
+        if (data.customerId && !(await CustomerModel.exists({ _id: data.customerId }).session(session))) {
+          throw notFound('Customer');
+        }
+        const payments: PaymentRecord[] = data.payments;
+        const shift = await chargeOpenShift(session, actor, payments, 'SALE');
+        const number = await nextNumber('sale', 'S', session);
+        for (const line of lines) {
+          await applyStockMovement(session, {
+            variantId: line.variantId.toString(),
+            reason: 'SALE',
+            quantity: line.quantity,
+            actor,
+            note: number,
+          });
+        }
+        const [sale] = await SaleModel.create(
+          [
+            {
+              number,
+              clientRequestId: data.clientRequestId,
+              shiftId: shift._id,
+              cashierId: actor._id,
+              cashierName: actor.name,
+              customerId: data.customerId ?? null,
+              lines,
+              payments,
+              total,
+            },
+          ],
+          { session },
+        );
+        if (!sale) throw new Error('Sale was not created.');
+        return sale;
+    }),
+  );
 }
 
 /** One line per variant: the till may send the same shirt twice. */
@@ -167,7 +142,7 @@ export async function refundSale(actor: UserDoc, id: string, input: unknown): Pr
   return mongoose.connection.transaction(async (session) => {
     const sale = await findByIdOrThrow(SaleModel, id, 'Sale', session);
     if (sale.status !== 'COMPLETED') throw appError(ErrorCode.BAD_USER_INPUT, `${sale.number} is already refunded.`);
-    const shift = await chargeOpenShift(session, actor, sale.payments, -1);
+    const shift = await chargeOpenShift(session, actor, sale.payments, 'REFUND');
     for (const line of sale.lines) {
       await applyStockMovement(session, {
         variantId: line.variantId.toString(),

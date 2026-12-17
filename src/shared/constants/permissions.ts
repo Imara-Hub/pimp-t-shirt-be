@@ -50,6 +50,15 @@ export const PERMISSIONS = {
   sale: TAKES_PAYMENT,
   viewAllSales: MANAGERS,
   refundSale: MANAGERS,
+  quotePrintOrder: TAKES_PAYMENT,
+  /** Every print order: anyone at the till may take the balance or hand the order over. */
+  printOrders: TAKES_PAYMENT,
+  printOrder: TAKES_PAYMENT,
+  createPrintOrder: TAKES_PAYMENT,
+  addPrintOrderPayment: TAKES_PAYMENT,
+  cancelPrintOrder: MANAGERS,
+  /** Taking less than the usual 50% deposit up front. */
+  lowerDeposit: MANAGERS,
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

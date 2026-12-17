@@ -77,7 +77,7 @@ describe('selling', () => {
   it('needs an open shift', async () => {
     const result = await as(cashier, CREATE, { input: saleInput() });
     expect(errorCode(result)).toBe('NO_OPEN_SHIFT');
-    expect(result.errors?.[0]?.message).toBe('Open a shift before selling.');
+    expect(result.errors?.[0]?.message).toBe('Open a shift before taking money.');
     expect(await onHand()).toBe(10);
   });
 

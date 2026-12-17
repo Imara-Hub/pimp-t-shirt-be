@@ -77,17 +77,24 @@ export async function getShift(actor: UserDoc, id: string, seeAll: boolean): Pro
   return findVisibleOrThrow(ShiftModel, id, 'Shift', { field: 'userId', actor, seeAll });
 }
 
+/** What money moved: a new sale or order, a later payment toward an order, or money paid back. */
+export type ShiftCharge = 'SALE' | 'PAYMENT' | 'REFUND';
+
 /**
- * Records money through the person's open shift, inside the caller's transaction: `sign` 1 for a sale, -1 for a
- * refund. The guarded write also makes a racing close conflict (see closeShift). NO_OPEN_SHIFT without one.
+ * Records money through the person's open shift, inside the caller's transaction. A sale counts as a sale and a
+ * refund as a refund; a payment toward an order only adds its takings. The guarded write also makes a racing close
+ * conflict (see closeShift). NO_OPEN_SHIFT without one.
  */
 export async function chargeOpenShift(
   session: ClientSession,
   user: UserDoc,
   payments: readonly { method: PaymentMethod; amount: number }[],
-  sign: 1 | -1,
+  charge: ShiftCharge,
 ): Promise<ShiftDoc> {
-  const inc: Record<string, number> = { [sign === 1 ? 'salesCount' : 'refundsCount']: 1 };
+  const sign = charge === 'REFUND' ? -1 : 1;
+  const inc: Record<string, number> = {};
+  if (charge === 'SALE') inc.salesCount = 1;
+  if (charge === 'REFUND') inc.refundsCount = 1;
   for (const { method, amount } of payments) inc[`takings.${method}`] = (inc[`takings.${method}`] ?? 0) + sign * amount;
   const shift = await ShiftModel.findOneAndUpdate(
     { userId: user._id, status: 'OPEN' },
@@ -97,7 +104,9 @@ export async function chargeOpenShift(
   if (!shift) {
     throw appError(
       ErrorCode.NO_OPEN_SHIFT,
-      sign === 1 ? 'Open a shift before selling.' : 'Open a shift first: the refund is paid out of your till.',
+      charge === 'REFUND'
+        ? 'Open a shift first: the refund is paid out of your till.'
+        : 'Open a shift before taking money.',
     );
   }
   return shift;

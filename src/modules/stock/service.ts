@@ -10,6 +10,7 @@ import { fieldError, parseInput } from '../../lib/validation/validation.ts';
 import { SIZES, type Size } from '../../shared/constants/catalogue.ts';
 import { ADJUST_REASONS, MAX_STOCK_QUANTITY, STOCK_REASONS, type StockReason } from '../../shared/constants/stock.ts';
 import { objectIdSchema } from '../../shared/schemas/object-id.ts';
+import { distinct, quantitySchema } from '../../shared/schemas/quantity.ts';
 import { ProductModel } from '../catalogue/model.ts';
 import { getProduct } from '../catalogue/service.ts';
 import type { UserDoc } from '../users/model.ts';
@@ -101,12 +102,6 @@ async function refusal(session: ClientSession, variantId: string, reason: StockR
   });
 }
 
-const quantitySchema = z
-  .number()
-  .int('must be a whole number')
-  .min(1, 'must be at least 1')
-  .max(MAX_STOCK_QUANTITY, `must be at most ${MAX_STOCK_QUANTITY}`);
-
 const colourSchema = z
   .string()
   .transform(tidyColour)
@@ -120,7 +115,7 @@ const receiveStockSchema = z.object({
   quantities: z
     .array(z.object({ size: z.enum(SIZES), quantity: quantitySchema }))
     .min(1, 'add at least one size')
-    .refine((lines) => new Set(lines.map((line) => line.size)).size === lines.length, 'list each size only once'),
+    .refine(distinct('size'), 'list each size only once'),
   note: noteSchema.nullish(),
 });
 

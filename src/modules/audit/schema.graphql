@@ -18,6 +18,7 @@ enum AuditAction {
   STOCK_SPOILED
   "A sale was refunded in full. The reason says why."
   SALE_REFUNDED
+  PRINT_ORDER_CANCELLED
 }
 
 enum AuditEntityType {
@@ -28,6 +29,7 @@ enum AuditEntityType {
   "One size and colour of a product."
   VARIANT
   SALE
+  PRINT_ORDER
 }
 
 "One field's change. Values are shown as text; a PIN change shows only `changed`."

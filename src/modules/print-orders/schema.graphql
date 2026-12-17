@@ -1,0 +1,179 @@
+enum PrintPosition {
+  FRONT
+  BACK
+  SLEEVE
+}
+
+enum PrintOrderStatus {
+  OPEN
+  CANCELLED
+}
+
+enum PrintLineKind {
+  "Shirts of one size, each with all the order's prints."
+  SHIRT
+  DESIGN_FEE
+  RUSH_FEE
+}
+
+type PrintPlacement {
+  position: PrintPosition!
+  printSize: PrintSize!
+}
+
+"A priced line, kept as it was when ordered."
+type PrintOrderLine {
+  kind: PrintLineKind!
+  "SHIRT lines only."
+  size: Size
+  "SHIRT lines only, once the order is taken."
+  sku: String
+  quantity: Int!
+  "For a SHIRT line: the shirt plus all its prints."
+  unitPrice: Money!
+  "unitPrice × quantity."
+  lineTotal: Money!
+  "What one costs the shop. Owner and Manager only; null for others."
+  costAtSale: Money
+}
+
+type OrderPayment {
+  method: PaymentMethod!
+  amount: Money!
+  "Mobile money or bank transaction id. Always null for cash."
+  reference: String
+  cashierName: String!
+  paidAt: DateTime!
+}
+
+type PrintOrderCancellation {
+  reason: String!
+  actorName: String!
+  "Paid back, by method. Empty when nothing had been paid."
+  refunds: [Payment!]!
+  cancelledAt: DateTime!
+}
+
+"Shirts from stock printed with the customer's design. Paid with a deposit up front and the balance later."
+type PrintOrder {
+  id: ID!
+  "P-000001, P-000002…"
+  number: String!
+  status: PrintOrderStatus!
+  customer: Customer!
+  productName: String!
+  colour: String!
+  placements: [PrintPlacement!]!
+  designUrl: String
+  notes: String
+  dueDate: DateTime!
+  rush: Boolean!
+  "Share of the total due up front, 0–100."
+  depositPercent: Int!
+  depositDue: Money!
+  lines: [PrintOrderLine!]!
+  "Number of shirts."
+  shirtCount: Int!
+  total: Money!
+  paid: Money!
+  "total − paid."
+  balance: Money!
+  payments: [OrderPayment!]!
+  "Set once cancelled."
+  cancellation: PrintOrderCancellation
+  createdByName: String!
+  createdAt: DateTime!
+}
+
+type PrintOrderPage {
+  items: [PrintOrder!]!
+  nextCursor: ID
+}
+
+"The price an order would have. Nothing is saved."
+type PrintOrderQuote {
+  lines: [PrintOrderLine!]!
+  total: Money!
+  depositDue: Money!
+}
+
+input PrintSizeQuantityInput {
+  size: Size!
+  quantity: Int!
+}
+
+input PrintPlacementInput {
+  position: PrintPosition!
+  printSize: PrintSize!
+}
+
+input PrintOrderQuoteInput {
+  productId: ID!
+  "Each size once."
+  sizes: [PrintSizeQuantityInput!]!
+  "Each position once. Placements of the same print size are charged in pairs at the 2-sided price."
+  placements: [PrintPlacementInput!]!
+  rush: Boolean! = false
+  "Below 50 needs the Owner or a Manager."
+  depositPercent: Int! = 50
+}
+
+input CreatePrintOrderInput {
+  "A new random id (e.g. a UUID) per order. Sending it again returns the same order."
+  clientRequestId: String!
+  customerId: ID!
+  productId: ID!
+  "A colour this product is stocked in."
+  colour: String!
+  sizes: [PrintSizeQuantityInput!]!
+  placements: [PrintPlacementInput!]!
+  "Link to the design file, http or https."
+  designUrl: String
+  notes: String
+  "Must be in the future."
+  dueDate: DateTime!
+  rush: Boolean! = false
+  depositPercent: Int! = 50
+  "At least the deposit, at most the total. May be empty when no deposit is due."
+  payments: [PaymentInput!]!
+}
+
+input AddPrintOrderPaymentInput {
+  "Together at most the balance."
+  payments: [PaymentInput!]!
+}
+
+input CancelPrintOrderInput {
+  "Why, 3 to 200 characters."
+  reason: String!
+}
+
+input PrintOrderFilter {
+  status: PrintOrderStatus
+  customerId: ID
+  "Only orders with a balance left."
+  unpaidOnly: Boolean
+  from: DateTime
+  to: DateTime
+}
+
+extend type Customer {
+  "Still to pay on their open print orders."
+  balanceOwed: Money!
+}
+
+type Query {
+  quotePrintOrder(input: PrintOrderQuoteInput!): PrintOrderQuote!
+  "Newest first."
+  printOrders(filter: PrintOrderFilter, first: Int! = 50, after: ID): PrintOrderPage!
+  printOrder(id: ID!): PrintOrder!
+}
+
+type Mutation {
+  "Reserves the shirts (INSUFFICIENT_STOCK if short). Payments go through your open shift (NO_OPEN_SHIFT otherwise)."
+  createPrintOrder(input: CreatePrintOrderInput!): PrintOrder!
+  "Pays toward the balance through your open shift."
+  addPrintOrderPayment(id: ID!, input: AddPrintOrderPaymentInput!): PrintOrder!
+  "Owner and Manager. Frees the shirts and pays everything back out of your open shift."
+  cancelPrintOrder(id: ID!, input: CancelPrintOrderInput!): PrintOrder!
+}

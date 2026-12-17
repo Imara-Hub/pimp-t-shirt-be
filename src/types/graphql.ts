@@ -5,6 +5,8 @@ import type { ProductDoc, PrintPriceDoc } from '../modules/catalogue/model.ts';
 import type { VariantDoc, StockMovementDoc } from '../modules/stock/model.ts';
 import type { ShiftDoc } from '../modules/shifts/model.ts';
 import type { SaleDoc, SaleLineRecord } from '../modules/sales/model.ts';
+import type { PrintOrderDoc, PrintLineRecord } from '../modules/print-orders/model.ts';
+import type { Quote } from '../modules/print-orders/service.ts';
 import type { CustomerDoc } from '../modules/customers/model.ts';
 import type { GraphQLContext } from '../graphql/context.ts';
 export type Maybe<T> = T | null;
@@ -24,6 +26,11 @@ export type Scalars = {
   Money: { input: number; output: number; }
 };
 
+export type AddPrintOrderPaymentInput = {
+  /** Together at most the balance. */
+  payments: Array<PaymentInput>;
+};
+
 export type AdjustStockInput = {
   /** Why, 3 to 200 characters. Kept in the audit log. */
   note: Scalars['String']['input'];
@@ -36,6 +43,7 @@ export type AdjustStockInput = {
 export type AuditAction =
   /** The design fee or rush fee changed. */
   | 'PRICING_UPDATED'
+  | 'PRINT_ORDER_CANCELLED'
   /** A DTF print price or cost was set. */
   | 'PRINT_PRICE_SET'
   | 'PRODUCT_CREATED'
@@ -64,6 +72,7 @@ export type AuditChange = {
 
 export type AuditEntityType =
   | 'PRICING'
+  | 'PRINT_ORDER'
   | 'PRINT_PRICE'
   | 'PRODUCT'
   | 'SALE'
@@ -113,6 +122,11 @@ export type AuthPayload = {
   user: User;
 };
 
+export type CancelPrintOrderInput = {
+  /** Why, 3 to 200 characters. */
+  reason: Scalars['String']['input'];
+};
+
 export type CloseShiftInput = {
   /** The cash actually in the drawer. */
   countedCash: Scalars['Money']['input'];
@@ -126,6 +140,26 @@ export type CreateCustomerInput = {
   note?: InputMaybe<Scalars['String']['input']>;
   /** Tanzanian mobile number, e.g. 0712345678. */
   phone: Scalars['String']['input'];
+};
+
+export type CreatePrintOrderInput = {
+  /** A new random id (e.g. a UUID) per order. Sending it again returns the same order. */
+  clientRequestId: Scalars['String']['input'];
+  /** A colour this product is stocked in. */
+  colour: Scalars['String']['input'];
+  customerId: Scalars['ID']['input'];
+  depositPercent?: Scalars['Int']['input'];
+  /** Link to the design file, http or https. */
+  designUrl?: InputMaybe<Scalars['String']['input']>;
+  /** Must be in the future. */
+  dueDate: Scalars['DateTime']['input'];
+  notes?: InputMaybe<Scalars['String']['input']>;
+  /** At least the deposit, at most the total. May be empty when no deposit is due. */
+  payments: Array<PaymentInput>;
+  placements: Array<PrintPlacementInput>;
+  productId: Scalars['ID']['input'];
+  rush?: Scalars['Boolean']['input'];
+  sizes: Array<PrintSizeQuantityInput>;
 };
 
 export type CreateProductInput = {
@@ -157,6 +191,8 @@ export type CreateUserInput = {
 /** Someone who buys or orders prints. There is no credit: a customer is only a name and a way to reach them. */
 export type Customer = {
   __typename?: 'Customer';
+  /** Still to pay on their open print orders. */
+  balanceOwed: Scalars['Money']['output'];
   createdAt: Scalars['DateTime']['output'];
   id: Scalars['ID']['output'];
   name: Scalars['String']['output'];
@@ -193,12 +229,18 @@ export type LoginInput = {
 
 export type Mutation = {
   __typename?: 'Mutation';
+  /** Pays toward the balance through your open shift. */
+  addPrintOrderPayment: PrintOrder;
   /** Owner or Manager. Fails with INSUFFICIENT_STOCK if it would take more than is available. */
   adjustStock: Variant;
+  /** Owner and Manager. Frees the shirts and pays everything back out of your open shift. */
+  cancelPrintOrder: PrintOrder;
   /** Ends a shift with the counted cash. Your own; Owner and Manager can close anyone's forgotten shift. */
   closeShift: Shift;
   /** Owner, Manager and Cashier. A phone already on file is refused with the customer it belongs to. */
   createCustomer: Customer;
+  /** Reserves the shirts (INSUFFICIENT_STOCK if short). Payments go through your open shift (NO_OPEN_SHIFT otherwise). */
+  createPrintOrder: PrintOrder;
   /** Owner or Manager. */
   createProduct: Product;
   /** Needs your open shift (NO_OPEN_SHIFT otherwise). Prices come from the catalogue; INSUFFICIENT_STOCK if a shirt ran out. */
@@ -230,8 +272,20 @@ export type Mutation = {
 };
 
 
+export type MutationAddPrintOrderPaymentArgs = {
+  id: Scalars['ID']['input'];
+  input: AddPrintOrderPaymentInput;
+};
+
+
 export type MutationAdjustStockArgs = {
   input: AdjustStockInput;
+};
+
+
+export type MutationCancelPrintOrderArgs = {
+  id: Scalars['ID']['input'];
+  input: CancelPrintOrderInput;
 };
 
 
@@ -243,6 +297,11 @@ export type MutationCloseShiftArgs = {
 
 export type MutationCreateCustomerArgs = {
   input: CreateCustomerInput;
+};
+
+
+export type MutationCreatePrintOrderArgs = {
+  input: CreatePrintOrderInput;
 };
 
 
@@ -323,6 +382,16 @@ export type OpenShiftInput = {
   openingFloat: Scalars['Money']['input'];
 };
 
+export type OrderPayment = {
+  __typename?: 'OrderPayment';
+  amount: Scalars['Money']['output'];
+  cashierName: Scalars['String']['output'];
+  method: PaymentMethod;
+  paidAt: Scalars['DateTime']['output'];
+  /** Mobile money or bank transaction id. Always null for cash. */
+  reference?: Maybe<Scalars['String']['output']>;
+};
+
 export type Payment = {
   __typename?: 'Payment';
   amount: Scalars['Money']['output'];
@@ -362,6 +431,124 @@ export type PricingSettings = {
   rushFee: Scalars['Money']['output'];
 };
 
+export type PrintLineKind =
+  | 'DESIGN_FEE'
+  | 'RUSH_FEE'
+  /** Shirts of one size, each with all the order's prints. */
+  | 'SHIRT';
+
+/** Shirts from stock printed with the customer's design. Paid with a deposit up front and the balance later. */
+export type PrintOrder = {
+  __typename?: 'PrintOrder';
+  /** total − paid. */
+  balance: Scalars['Money']['output'];
+  /** Set once cancelled. */
+  cancellation?: Maybe<PrintOrderCancellation>;
+  colour: Scalars['String']['output'];
+  createdAt: Scalars['DateTime']['output'];
+  createdByName: Scalars['String']['output'];
+  customer: Customer;
+  depositDue: Scalars['Money']['output'];
+  /** Share of the total due up front, 0–100. */
+  depositPercent: Scalars['Int']['output'];
+  designUrl?: Maybe<Scalars['String']['output']>;
+  dueDate: Scalars['DateTime']['output'];
+  id: Scalars['ID']['output'];
+  lines: Array<PrintOrderLine>;
+  notes?: Maybe<Scalars['String']['output']>;
+  /** P-000001, P-000002… */
+  number: Scalars['String']['output'];
+  paid: Scalars['Money']['output'];
+  payments: Array<OrderPayment>;
+  placements: Array<PrintPlacement>;
+  productName: Scalars['String']['output'];
+  rush: Scalars['Boolean']['output'];
+  /** Number of shirts. */
+  shirtCount: Scalars['Int']['output'];
+  status: PrintOrderStatus;
+  total: Scalars['Money']['output'];
+};
+
+export type PrintOrderCancellation = {
+  __typename?: 'PrintOrderCancellation';
+  actorName: Scalars['String']['output'];
+  cancelledAt: Scalars['DateTime']['output'];
+  reason: Scalars['String']['output'];
+  /** Paid back, by method. Empty when nothing had been paid. */
+  refunds: Array<Payment>;
+};
+
+export type PrintOrderFilter = {
+  customerId?: InputMaybe<Scalars['ID']['input']>;
+  from?: InputMaybe<Scalars['DateTime']['input']>;
+  status?: InputMaybe<PrintOrderStatus>;
+  to?: InputMaybe<Scalars['DateTime']['input']>;
+  /** Only orders with a balance left. */
+  unpaidOnly?: InputMaybe<Scalars['Boolean']['input']>;
+};
+
+/** A priced line, kept as it was when ordered. */
+export type PrintOrderLine = {
+  __typename?: 'PrintOrderLine';
+  /** What one costs the shop. Owner and Manager only; null for others. */
+  costAtSale?: Maybe<Scalars['Money']['output']>;
+  kind: PrintLineKind;
+  /** unitPrice × quantity. */
+  lineTotal: Scalars['Money']['output'];
+  quantity: Scalars['Int']['output'];
+  /** SHIRT lines only. */
+  size?: Maybe<Size>;
+  /** SHIRT lines only, once the order is taken. */
+  sku?: Maybe<Scalars['String']['output']>;
+  /** For a SHIRT line: the shirt plus all its prints. */
+  unitPrice: Scalars['Money']['output'];
+};
+
+export type PrintOrderPage = {
+  __typename?: 'PrintOrderPage';
+  items: Array<PrintOrder>;
+  nextCursor?: Maybe<Scalars['ID']['output']>;
+};
+
+/** The price an order would have. Nothing is saved. */
+export type PrintOrderQuote = {
+  __typename?: 'PrintOrderQuote';
+  depositDue: Scalars['Money']['output'];
+  lines: Array<PrintOrderLine>;
+  total: Scalars['Money']['output'];
+};
+
+export type PrintOrderQuoteInput = {
+  /** Below 50 needs the Owner or a Manager. */
+  depositPercent?: Scalars['Int']['input'];
+  /** Each position once. Placements of the same print size are charged in pairs at the 2-sided price. */
+  placements: Array<PrintPlacementInput>;
+  productId: Scalars['ID']['input'];
+  rush?: Scalars['Boolean']['input'];
+  /** Each size once. */
+  sizes: Array<PrintSizeQuantityInput>;
+};
+
+export type PrintOrderStatus =
+  | 'CANCELLED'
+  | 'OPEN';
+
+export type PrintPlacement = {
+  __typename?: 'PrintPlacement';
+  position: PrintPosition;
+  printSize: PrintSize;
+};
+
+export type PrintPlacementInput = {
+  position: PrintPosition;
+  printSize: PrintSize;
+};
+
+export type PrintPosition =
+  | 'BACK'
+  | 'FRONT'
+  | 'SLEEVE';
+
 /** DTF print price per shirt for one print size and number of sides. Amounts are TZS. */
 export type PrintPrice = {
   __typename?: 'PrintPrice';
@@ -380,6 +567,11 @@ export type PrintSize =
   | 'A4'
   | 'A5'
   | 'A6';
+
+export type PrintSizeQuantityInput = {
+  quantity: Scalars['Int']['input'];
+  size: Size;
+};
 
 /** A plain t-shirt the shop sells. Every size and colour sells at the same price. Amounts are TZS. */
 export type Product = {
@@ -422,11 +614,15 @@ export type Query = {
   /** Your open shift, or null. Owner, Manager and Cashier. */
   myShift?: Maybe<Shift>;
   pricingSettings: PricingSettings;
+  printOrder: PrintOrder;
+  /** Newest first. */
+  printOrders: PrintOrderPage;
   /** Every print price that has been set, by print size then sides. */
   printPrices: Array<PrintPrice>;
   product: Product;
   /** Products by name, active only unless includeInactive. `search` matches the name or code. */
   products: Array<Product>;
+  quotePrintOrder: PrintOrderQuote;
   /** Owner and Manager: any sale. Cashier: their own. */
   sale: Sale;
   /** Newest first. Owner and Manager see every sale; a Cashier sees their own. */
@@ -465,6 +661,18 @@ export type QueryCustomersArgs = {
 };
 
 
+export type QueryPrintOrderArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
+export type QueryPrintOrdersArgs = {
+  after?: InputMaybe<Scalars['ID']['input']>;
+  filter?: InputMaybe<PrintOrderFilter>;
+  first?: Scalars['Int']['input'];
+};
+
+
 export type QueryProductArgs = {
   id: Scalars['ID']['input'];
 };
@@ -474,6 +682,11 @@ export type QueryProductsArgs = {
   includeInactive?: InputMaybe<Scalars['Boolean']['input']>;
   search?: InputMaybe<Scalars['String']['input']>;
   type?: InputMaybe<ProductType>;
+};
+
+
+export type QueryQuotePrintOrderArgs = {
+  input: PrintOrderQuoteInput;
 };
 
 
@@ -862,6 +1075,7 @@ export type DirectiveResolverFn<TResult = Record<PropertyKey, never>, TParent = 
 
 /** Mapping between all available schema types and the resolvers types */
 export type ResolversTypes = {
+  AddPrintOrderPaymentInput: AddPrintOrderPaymentInput;
   AdjustStockInput: AdjustStockInput;
   AuditAction: AuditAction;
   AuditChange: ResolverTypeWrapper<AuditChange>;
@@ -871,8 +1085,10 @@ export type ResolversTypes = {
   AuditLogPage: ResolverTypeWrapper<Omit<AuditLogPage, 'items'> & { items: Array<ResolversTypes['AuditLogEntry']> }>;
   AuthPayload: ResolverTypeWrapper<Omit<AuthPayload, 'user'> & { user: ResolversTypes['User'] }>;
   Boolean: ResolverTypeWrapper<Scalars['Boolean']['output']>;
+  CancelPrintOrderInput: CancelPrintOrderInput;
   CloseShiftInput: CloseShiftInput;
   CreateCustomerInput: CreateCustomerInput;
+  CreatePrintOrderInput: CreatePrintOrderInput;
   CreateProductInput: CreateProductInput;
   CreateSaleInput: CreateSaleInput;
   CreateUserInput: CreateUserInput;
@@ -887,13 +1103,27 @@ export type ResolversTypes = {
   Money: ResolverTypeWrapper<Scalars['Money']['output']>;
   Mutation: ResolverTypeWrapper<Record<PropertyKey, never>>;
   OpenShiftInput: OpenShiftInput;
+  OrderPayment: ResolverTypeWrapper<OrderPayment>;
   Payment: ResolverTypeWrapper<Payment>;
   PaymentInput: PaymentInput;
   PaymentMethod: PaymentMethod;
   PaymentTotal: ResolverTypeWrapper<PaymentTotal>;
   PricingSettings: ResolverTypeWrapper<PricingSettings>;
+  PrintLineKind: PrintLineKind;
+  PrintOrder: ResolverTypeWrapper<PrintOrderDoc>;
+  PrintOrderCancellation: ResolverTypeWrapper<PrintOrderCancellation>;
+  PrintOrderFilter: PrintOrderFilter;
+  PrintOrderLine: ResolverTypeWrapper<PrintLineRecord>;
+  PrintOrderPage: ResolverTypeWrapper<Omit<PrintOrderPage, 'items'> & { items: Array<ResolversTypes['PrintOrder']> }>;
+  PrintOrderQuote: ResolverTypeWrapper<Quote>;
+  PrintOrderQuoteInput: PrintOrderQuoteInput;
+  PrintOrderStatus: PrintOrderStatus;
+  PrintPlacement: ResolverTypeWrapper<PrintPlacement>;
+  PrintPlacementInput: PrintPlacementInput;
+  PrintPosition: PrintPosition;
   PrintPrice: ResolverTypeWrapper<PrintPriceDoc>;
   PrintSize: PrintSize;
+  PrintSizeQuantityInput: PrintSizeQuantityInput;
   Product: ResolverTypeWrapper<ProductDoc>;
   ProductType: ProductType;
   Query: ResolverTypeWrapper<Record<PropertyKey, never>>;
@@ -932,6 +1162,7 @@ export type ResolversTypes = {
 
 /** Mapping between all available schema types and the resolvers parents */
 export type ResolversParentTypes = {
+  AddPrintOrderPaymentInput: AddPrintOrderPaymentInput;
   AdjustStockInput: AdjustStockInput;
   AuditChange: AuditChange;
   AuditLogEntry: AuditLogDoc;
@@ -939,8 +1170,10 @@ export type ResolversParentTypes = {
   AuditLogPage: Omit<AuditLogPage, 'items'> & { items: Array<ResolversParentTypes['AuditLogEntry']> };
   AuthPayload: Omit<AuthPayload, 'user'> & { user: ResolversParentTypes['User'] };
   Boolean: Scalars['Boolean']['output'];
+  CancelPrintOrderInput: CancelPrintOrderInput;
   CloseShiftInput: CloseShiftInput;
   CreateCustomerInput: CreateCustomerInput;
+  CreatePrintOrderInput: CreatePrintOrderInput;
   CreateProductInput: CreateProductInput;
   CreateSaleInput: CreateSaleInput;
   CreateUserInput: CreateUserInput;
@@ -954,11 +1187,22 @@ export type ResolversParentTypes = {
   Money: Scalars['Money']['output'];
   Mutation: Record<PropertyKey, never>;
   OpenShiftInput: OpenShiftInput;
+  OrderPayment: OrderPayment;
   Payment: Payment;
   PaymentInput: PaymentInput;
   PaymentTotal: PaymentTotal;
   PricingSettings: PricingSettings;
+  PrintOrder: PrintOrderDoc;
+  PrintOrderCancellation: PrintOrderCancellation;
+  PrintOrderFilter: PrintOrderFilter;
+  PrintOrderLine: PrintLineRecord;
+  PrintOrderPage: Omit<PrintOrderPage, 'items'> & { items: Array<ResolversParentTypes['PrintOrder']> };
+  PrintOrderQuote: Quote;
+  PrintOrderQuoteInput: PrintOrderQuoteInput;
+  PrintPlacement: PrintPlacement;
+  PrintPlacementInput: PrintPlacementInput;
   PrintPrice: PrintPriceDoc;
+  PrintSizeQuantityInput: PrintSizeQuantityInput;
   Product: ProductDoc;
   Query: Record<PropertyKey, never>;
   ReceiveStockInput: ReceiveStockInput;
@@ -1018,6 +1262,7 @@ export type AuthPayloadResolvers<ContextType = GraphQLContext, ParentType extend
 };
 
 export type CustomerResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['Customer'] = ResolversParentTypes['Customer']> = {
+  balanceOwed?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
   createdAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
   id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
   name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
@@ -1047,9 +1292,12 @@ export interface MoneyScalarConfig extends GraphQLScalarTypeConfig<ResolversType
 }
 
 export type MutationResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['Mutation'] = ResolversParentTypes['Mutation']> = {
+  addPrintOrderPayment?: Resolver<ResolversTypes['PrintOrder'], ParentType, ContextType, RequireFields<MutationAddPrintOrderPaymentArgs, 'id' | 'input'>>;
   adjustStock?: Resolver<ResolversTypes['Variant'], ParentType, ContextType, RequireFields<MutationAdjustStockArgs, 'input'>>;
+  cancelPrintOrder?: Resolver<ResolversTypes['PrintOrder'], ParentType, ContextType, RequireFields<MutationCancelPrintOrderArgs, 'id' | 'input'>>;
   closeShift?: Resolver<ResolversTypes['Shift'], ParentType, ContextType, RequireFields<MutationCloseShiftArgs, 'id' | 'input'>>;
   createCustomer?: Resolver<ResolversTypes['Customer'], ParentType, ContextType, RequireFields<MutationCreateCustomerArgs, 'input'>>;
+  createPrintOrder?: Resolver<ResolversTypes['PrintOrder'], ParentType, ContextType, RequireFields<MutationCreatePrintOrderArgs, 'input'>>;
   createProduct?: Resolver<ResolversTypes['Product'], ParentType, ContextType, RequireFields<MutationCreateProductArgs, 'input'>>;
   createSale?: Resolver<ResolversTypes['Sale'], ParentType, ContextType, RequireFields<MutationCreateSaleArgs, 'input'>>;
   createUser?: Resolver<ResolversTypes['User'], ParentType, ContextType, RequireFields<MutationCreateUserArgs, 'input'>>;
@@ -1066,6 +1314,14 @@ export type MutationResolvers<ContextType = GraphQLContext, ParentType extends R
   updateUser?: Resolver<ResolversTypes['User'], ParentType, ContextType, RequireFields<MutationUpdateUserArgs, 'id' | 'input'>>;
 };
 
+export type OrderPaymentResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['OrderPayment'] = ResolversParentTypes['OrderPayment']> = {
+  amount?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+  cashierName?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  method?: Resolver<ResolversTypes['PaymentMethod'], ParentType, ContextType>;
+  paidAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
+  reference?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+};
+
 export type PaymentResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['Payment'] = ResolversParentTypes['Payment']> = {
   amount?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
   method?: Resolver<ResolversTypes['PaymentMethod'], ParentType, ContextType>;
@@ -1080,6 +1336,64 @@ export type PaymentTotalResolvers<ContextType = GraphQLContext, ParentType exten
 export type PricingSettingsResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['PricingSettings'] = ResolversParentTypes['PricingSettings']> = {
   designFee?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
   rushFee?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+};
+
+export type PrintOrderResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['PrintOrder'] = ResolversParentTypes['PrintOrder']> = {
+  balance?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+  cancellation?: Resolver<Maybe<ResolversTypes['PrintOrderCancellation']>, ParentType, ContextType>;
+  colour?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  createdAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
+  createdByName?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  customer?: Resolver<ResolversTypes['Customer'], ParentType, ContextType>;
+  depositDue?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+  depositPercent?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  designUrl?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  dueDate?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
+  id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
+  lines?: Resolver<Array<ResolversTypes['PrintOrderLine']>, ParentType, ContextType>;
+  notes?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  number?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  paid?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+  payments?: Resolver<Array<ResolversTypes['OrderPayment']>, ParentType, ContextType>;
+  placements?: Resolver<Array<ResolversTypes['PrintPlacement']>, ParentType, ContextType>;
+  productName?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  rush?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
+  shirtCount?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  status?: Resolver<ResolversTypes['PrintOrderStatus'], ParentType, ContextType>;
+  total?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+};
+
+export type PrintOrderCancellationResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['PrintOrderCancellation'] = ResolversParentTypes['PrintOrderCancellation']> = {
+  actorName?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  cancelledAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
+  reason?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  refunds?: Resolver<Array<ResolversTypes['Payment']>, ParentType, ContextType>;
+};
+
+export type PrintOrderLineResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['PrintOrderLine'] = ResolversParentTypes['PrintOrderLine']> = {
+  costAtSale?: Resolver<Maybe<ResolversTypes['Money']>, ParentType, ContextType>;
+  kind?: Resolver<ResolversTypes['PrintLineKind'], ParentType, ContextType>;
+  lineTotal?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+  quantity?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  size?: Resolver<Maybe<ResolversTypes['Size']>, ParentType, ContextType>;
+  sku?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  unitPrice?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+};
+
+export type PrintOrderPageResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['PrintOrderPage'] = ResolversParentTypes['PrintOrderPage']> = {
+  items?: Resolver<Array<ResolversTypes['PrintOrder']>, ParentType, ContextType>;
+  nextCursor?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
+};
+
+export type PrintOrderQuoteResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['PrintOrderQuote'] = ResolversParentTypes['PrintOrderQuote']> = {
+  depositDue?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+  lines?: Resolver<Array<ResolversTypes['PrintOrderLine']>, ParentType, ContextType>;
+  total?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+};
+
+export type PrintPlacementResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['PrintPlacement'] = ResolversParentTypes['PrintPlacement']> = {
+  position?: Resolver<ResolversTypes['PrintPosition'], ParentType, ContextType>;
+  printSize?: Resolver<ResolversTypes['PrintSize'], ParentType, ContextType>;
 };
 
 export type PrintPriceResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['PrintPrice'] = ResolversParentTypes['PrintPrice']> = {
@@ -1113,9 +1427,12 @@ export type QueryResolvers<ContextType = GraphQLContext, ParentType extends Reso
   me?: Resolver<ResolversTypes['User'], ParentType, ContextType>;
   myShift?: Resolver<Maybe<ResolversTypes['Shift']>, ParentType, ContextType>;
   pricingSettings?: Resolver<ResolversTypes['PricingSettings'], ParentType, ContextType>;
+  printOrder?: Resolver<ResolversTypes['PrintOrder'], ParentType, ContextType, RequireFields<QueryPrintOrderArgs, 'id'>>;
+  printOrders?: Resolver<ResolversTypes['PrintOrderPage'], ParentType, ContextType, RequireFields<QueryPrintOrdersArgs, 'first'>>;
   printPrices?: Resolver<Array<ResolversTypes['PrintPrice']>, ParentType, ContextType>;
   product?: Resolver<ResolversTypes['Product'], ParentType, ContextType, RequireFields<QueryProductArgs, 'id'>>;
   products?: Resolver<Array<ResolversTypes['Product']>, ParentType, ContextType, RequireFields<QueryProductsArgs, 'includeInactive'>>;
+  quotePrintOrder?: Resolver<ResolversTypes['PrintOrderQuote'], ParentType, ContextType, RequireFields<QueryQuotePrintOrderArgs, 'input'>>;
   sale?: Resolver<ResolversTypes['Sale'], ParentType, ContextType, RequireFields<QuerySaleArgs, 'id'>>;
   sales?: Resolver<ResolversTypes['SalePage'], ParentType, ContextType, RequireFields<QuerySalesArgs, 'first'>>;
   setupStatus?: Resolver<ResolversTypes['SetupStatus'], ParentType, ContextType>;
@@ -1238,9 +1555,16 @@ export type Resolvers<ContextType = GraphQLContext> = {
   Health?: HealthResolvers<ContextType>;
   Money?: GraphQLScalarType;
   Mutation?: MutationResolvers<ContextType>;
+  OrderPayment?: OrderPaymentResolvers<ContextType>;
   Payment?: PaymentResolvers<ContextType>;
   PaymentTotal?: PaymentTotalResolvers<ContextType>;
   PricingSettings?: PricingSettingsResolvers<ContextType>;
+  PrintOrder?: PrintOrderResolvers<ContextType>;
+  PrintOrderCancellation?: PrintOrderCancellationResolvers<ContextType>;
+  PrintOrderLine?: PrintOrderLineResolvers<ContextType>;
+  PrintOrderPage?: PrintOrderPageResolvers<ContextType>;
+  PrintOrderQuote?: PrintOrderQuoteResolvers<ContextType>;
+  PrintPlacement?: PrintPlacementResolvers<ContextType>;
   PrintPrice?: PrintPriceResolvers<ContextType>;
   Product?: ProductResolvers<ContextType>;
   Query?: QueryResolvers<ContextType>;

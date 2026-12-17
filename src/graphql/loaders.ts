@@ -1,6 +1,7 @@
 import DataLoader from 'dataloader';
 import { ProductModel, type ProductDoc } from '../modules/catalogue/model.ts';
 import { CustomerModel, type CustomerDoc } from '../modules/customers/model.ts';
+import { balancesOwed } from '../modules/print-orders/service.ts';
 import { VariantModel, type VariantDoc } from '../modules/stock/model.ts';
 
 /** Batches lookups made while resolving one request, so a list of 100 rows costs one query, not 100. */
@@ -18,6 +19,11 @@ export function createLoaders() {
     product: byIdLoader<ProductDoc>((ids) => ProductModel.find({ _id: { $in: ids } }).exec()),
     customer: byIdLoader<CustomerDoc>((ids) => CustomerModel.find({ _id: { $in: ids } }).exec()),
     variant: byIdLoader<VariantDoc>((ids) => VariantModel.find({ _id: { $in: ids } }).exec()),
+    /** What each customer owes on open print orders; 0 when nothing. */
+    balanceOwed: new DataLoader<string, number>(async (ids) => {
+      const owed = await balancesOwed(ids);
+      return ids.map((id) => owed.get(id) ?? 0);
+    }),
   };
 }
 
