@@ -68,6 +68,7 @@ export const printOrdersResolvers: Resolvers = {
     ...PRODUCTION_FIELDS,
     history: (order) => order.job.history,
     misprints: (order) => order.job.misprints,
+    sheets: (order) => order.lines.find((line) => line.kind === 'DTF_SHEETS')?.quantity ?? 0,
   },
   Misprint: {
     wasteCost: (misprint, _args, ctx) => (hasPermission(ctx, 'viewCost') ? misprint.wasteCost : null),

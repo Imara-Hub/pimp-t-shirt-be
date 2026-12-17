@@ -72,22 +72,22 @@ describe('a whole shop day', () => {
     const refunded = await sale(1, 'MPESA');
     await run(manager, REFUND, { id: refunded, input: { reason: 'Wrong size' } });
 
-    // Print orders (2 M + 1 L, front and back, TZS 104,000, half paid up front in cash):
+    // Print orders (2 M + 1 L on 4 DTF sheets, TZS 110,000, half paid up front in cash):
     // A is paid off by M-Pesa, printed and collected; B still owes; C is cancelled and its deposit paid back.
     const collected = await order();
-    await run(cashier, PAY, { id: collected, input: { clientRequestId: 'shop-day-pay', payments: [{ method: 'MPESA', amount: 52_000, reference: 'QK1' }] } });
+    await run(cashier, PAY, { id: collected, input: { clientRequestId: 'shop-day-pay', payments: [{ method: 'MPESA', amount: 55_000, reference: 'QK1' }] } });
     for (const stage of ['PRINTING', 'QUALITY_CHECK', 'READY']) await run(manager, MOVE, { id: collected, input: { stage } });
     await run(cashier, COLLECT, { id: collected });
     await order();
     const cancelled = await order();
     await run(manager, CANCEL, { id: cancelled, input: { reason: 'Customer changed design' } });
 
-    // Cash-up: the cashier's drawer should hold 50,000 + 30,000 + 3 × 52,000 = 236,000 and is 1,000 short. The
-    // Manager paid the cancelled deposit back in cash, so theirs holds 100,000 − 52,000 and is counted exactly.
-    await run(cashier, CLOSE, { id: cashierShift, input: { countedCash: 235_000 } });
+    // Cash-up: the cashier's drawer should hold 50,000 + 30,000 + 3 × 55,000 = 245,000 and is 1,000 short. The
+    // Manager paid the cancelled deposit back in cash, so theirs holds 100,000 − 55,000 and is counted exactly.
+    await run(cashier, CLOSE, { id: cashierShift, input: { countedCash: 244_000 } });
     const managerTakings = (await run<{ shift: { takings: Takings } }>(manager, SHIFT, { id: managerShift })).shift.takings;
     const managerCash = managerTakings.find((taking) => taking.method === 'CASH')?.amount ?? 0;
-    expect(managerCash).toBe(-52_000);
+    expect(managerCash).toBe(-55_000);
     await run(manager, CLOSE, { id: managerShift, input: { countedCash: 100_000 + managerCash } });
 
     const today = shopDate(new Date());
@@ -97,11 +97,11 @@ describe('a whole shop day', () => {
       { input: { from: today, to: today } },
     );
     expect(report).toMatchObject({
-      money: { salesCount: 2, tillSales: 45_000, tillRefunds: 15_000, printPayments: 208_000, printRefunds: 52_000, total: 186_000 },
-      days: [{ date: today, salesCount: 2, tillNet: 30_000, printNet: 156_000, total: 186_000 }],
-      // 2 shirts at 15,000 (cost 8,000), and order A at 104,000 (cost 3 × 13,500).
-      margin: { revenue: 134_000, cost: 56_500, profit: 77_500 },
-      unpaid: { count: 1, total: 52_000, orders: [{ number: 'P-000002', balance: 52_000 }] },
+      money: { salesCount: 2, tillSales: 45_000, tillRefunds: 15_000, printPayments: 220_000, printRefunds: 55_000, total: 195_000 },
+      days: [{ date: today, salesCount: 2, tillNet: 30_000, printNet: 165_000, total: 195_000 }],
+      // 2 shirts at 15,000 (cost 8,000), and order A at 110,000 (cost 3 shirts × 8,000; sheets cost nothing yet).
+      margin: { revenue: 140_000, cost: 40_000, profit: 100_000 },
+      unpaid: { count: 1, total: 55_000, orders: [{ number: 'P-000002', balance: 55_000 }] },
       shifts: [
         { userName: 'Asha Juma', cashDifference: -1_000 },
         { userName: 'Baraka Mollel', cashDifference: 0 },
@@ -119,8 +119,8 @@ describe('a whole shop day', () => {
       Object.fromEntries(Object.entries(tills).filter(([, amount]) => amount !== 0)),
     );
     expect(report.byMethod).toEqual([
-      { method: 'CASH', amount: 134_000 },
-      { method: 'MPESA', amount: 52_000 },
+      { method: 'CASH', amount: 140_000 },
+      { method: 'MPESA', amount: 55_000 },
     ]);
 
     // Stock: M 10 → 8 sold → 7 → 8 returned → 6 collected; L 5 → 4 collected; order B holds 2 M + 1 L.

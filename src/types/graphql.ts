@@ -3,7 +3,7 @@ import type { UserDoc } from '../modules/users/model.ts';
 import type { ReportData } from '../modules/reports/service.ts';
 import type { SalesTotals } from '../modules/sales/service.ts';
 import type { AuditLogDoc } from '../modules/audit/model.ts';
-import type { ProductDoc, PrintPriceDoc } from '../modules/catalogue/model.ts';
+import type { ProductDoc } from '../modules/catalogue/model.ts';
 import type { VariantDoc, StockMovementDoc } from '../modules/stock/model.ts';
 import type { ShiftDoc } from '../modules/shifts/model.ts';
 import type { SaleDoc, SaleLineRecord } from '../modules/sales/model.ts';
@@ -171,6 +171,8 @@ export type CreatePrintOrderInput = {
   placements: Array<PrintPlacementInput>;
   productId: Scalars['ID']['input'];
   rush?: Scalars['Boolean']['input'];
+  /** Whole DTF sheets (57 × 100 cm) the designs fill, at TZS 15,000 each. */
+  sheets: Scalars['Int']['input'];
   sizes: Array<PrintSizeQuantityInput>;
 };
 
@@ -301,8 +303,6 @@ export type Mutation = {
   receiveStock: Array<Variant>;
   /** Owner and Manager. Whole sale: stock goes back and the money is paid out of your open shift by the same methods. */
   refundSale: Sale;
-  /** Owner or Manager. Creates or replaces the price for one print size and number of sides. */
-  setPrintPrice: PrintPrice;
   /** Public, and works only once: creates the first Owner while the shop has no accounts, and logs them in. */
   signUpOwner: AuthPayload;
   /** Signs one design upload. BAD_USER_INPUT when uploads are not set up. */
@@ -410,11 +410,6 @@ export type MutationRefundSaleArgs = {
 };
 
 
-export type MutationSetPrintPriceArgs = {
-  input: SetPrintPriceInput;
-};
-
-
 export type MutationSignUpOwnerArgs = {
   input: SignUpOwnerInput;
 };
@@ -513,6 +508,8 @@ export type PrintJob = {
   placements: Array<PrintPlacement>;
   productName: Scalars['String']['output'];
   rush: Scalars['Boolean']['output'];
+  /** DTF sheets to print. 0 for orders taken before printing was priced by the sheet. */
+  sheets: Scalars['Int']['output'];
   shirtCount: Scalars['Int']['output'];
   sizes: Array<PrintSizeQuantity>;
   stage: PrintStage;
@@ -525,8 +522,10 @@ export type PrintJobFilter = {
 
 export type PrintLineKind =
   | 'DESIGN_FEE'
+  /** The DTF sheets (57 × 100 cm) the order's designs are printed on; quantity is the number of sheets. */
+  | 'DTF_SHEETS'
   | 'RUSH_FEE'
-  /** Shirts of one size, each with all the order's prints. */
+  /** Plain shirts of one size. */
   | 'SHIRT';
 
 /** Shirts from stock printed with the customer's design. Paid with a deposit up front and the balance later. */
@@ -610,7 +609,7 @@ export type PrintOrderLine = {
   size?: Maybe<Size>;
   /** SHIRT lines only, once the order is taken. */
   sku?: Maybe<Scalars['String']['output']>;
-  /** For a SHIRT line: the shirt plus all its prints. */
+  /** For a SHIRT line the shirt; for DTF_SHEETS one sheet. */
   unitPrice: Scalars['Money']['output'];
 };
 
@@ -631,10 +630,12 @@ export type PrintOrderQuote = {
 export type PrintOrderQuoteInput = {
   /** Below 50 needs the Owner or a Manager. */
   depositPercent?: Scalars['Int']['input'];
-  /** Each position once. Placements of the same print size are charged in pairs at the 2-sided price. */
+  /** Each position once. Tells the workshop where the designs go; does not change the price. */
   placements: Array<PrintPlacementInput>;
   productId: Scalars['ID']['input'];
   rush?: Scalars['Boolean']['input'];
+  /** Whole DTF sheets (57 × 100 cm) the designs fill, at TZS 15,000 each. */
+  sheets: Scalars['Int']['input'];
   /** Each size once. */
   sizes: Array<PrintSizeQuantityInput>;
 };
@@ -659,19 +660,6 @@ export type PrintPosition =
   | 'BACK'
   | 'FRONT'
   | 'SLEEVE';
-
-/** DTF print price per shirt for one print size and number of sides. Amounts are TZS. */
-export type PrintPrice = {
-  __typename?: 'PrintPrice';
-  /** What the print costs the shop (film, powder, ink). Owner and Manager only; null for other roles. */
-  cost?: Maybe<Scalars['Money']['output']>;
-  id: Scalars['ID']['output'];
-  price: Scalars['Money']['output'];
-  printSize: PrintSize;
-  /** 1 (one side) or 2 (front and back). */
-  sides: Scalars['Int']['output'];
-  updatedAt: Scalars['DateTime']['output'];
-};
 
 export type PrintSize =
   | 'A3'
@@ -753,8 +741,6 @@ export type Query = {
   printOrder: PrintOrder;
   /** Newest first. */
   printOrders: PrintOrderPage;
-  /** Every print price that has been set, by print size then sides. */
-  printPrices: Array<PrintPrice>;
   product: Product;
   /** Products by name, active only unless includeInactive. `search` matches the name or code. */
   products: Array<Product>;
@@ -1017,13 +1003,6 @@ export type SaleRefund = {
 export type SaleStatus =
   | 'COMPLETED'
   | 'REFUNDED';
-
-export type SetPrintPriceInput = {
-  cost: Scalars['Money']['input'];
-  price: Scalars['Money']['input'];
-  printSize: PrintSize;
-  sides: Scalars['Int']['input'];
-};
 
 export type SetupStatus = {
   __typename?: 'SetupStatus';
@@ -1379,7 +1358,6 @@ export type ResolversTypes = {
   PrintPlacement: ResolverTypeWrapper<PrintPlacement>;
   PrintPlacementInput: PrintPlacementInput;
   PrintPosition: PrintPosition;
-  PrintPrice: ResolverTypeWrapper<PrintPriceDoc>;
   PrintSize: PrintSize;
   PrintSizeQuantity: ResolverTypeWrapper<PrintSizeQuantity>;
   PrintSizeQuantityInput: PrintSizeQuantityInput;
@@ -1403,7 +1381,6 @@ export type ResolversTypes = {
   SalePage: ResolverTypeWrapper<Omit<SalePage, 'items'> & { items: Array<ResolversTypes['Sale']> }>;
   SaleRefund: ResolverTypeWrapper<SaleRefund>;
   SaleStatus: SaleStatus;
-  SetPrintPriceInput: SetPrintPriceInput;
   SetupStatus: ResolverTypeWrapper<SetupStatus>;
   Shift: ResolverTypeWrapper<ShiftDoc>;
   ShiftFilter: ShiftFilter;
@@ -1478,7 +1455,6 @@ export type ResolversParentTypes = {
   PrintOrderQuoteInput: PrintOrderQuoteInput;
   PrintPlacement: PrintPlacement;
   PrintPlacementInput: PrintPlacementInput;
-  PrintPrice: PrintPriceDoc;
   PrintSizeQuantity: PrintSizeQuantity;
   PrintSizeQuantityInput: PrintSizeQuantityInput;
   PrintStageEvent: PrintStageEvent;
@@ -1497,7 +1473,6 @@ export type ResolversParentTypes = {
   SaleLineInput: SaleLineInput;
   SalePage: Omit<SalePage, 'items'> & { items: Array<ResolversParentTypes['Sale']> };
   SaleRefund: SaleRefund;
-  SetPrintPriceInput: SetPrintPriceInput;
   SetupStatus: SetupStatus;
   Shift: ShiftDoc;
   ShiftFilter: ShiftFilter;
@@ -1607,7 +1582,6 @@ export type MutationResolvers<ContextType = GraphQLContext, ParentType extends R
   openShift?: Resolver<ResolversTypes['Shift'], ParentType, ContextType, RequireFields<MutationOpenShiftArgs, 'input'>>;
   receiveStock?: Resolver<Array<ResolversTypes['Variant']>, ParentType, ContextType, RequireFields<MutationReceiveStockArgs, 'input'>>;
   refundSale?: Resolver<ResolversTypes['Sale'], ParentType, ContextType, RequireFields<MutationRefundSaleArgs, 'id' | 'input'>>;
-  setPrintPrice?: Resolver<ResolversTypes['PrintPrice'], ParentType, ContextType, RequireFields<MutationSetPrintPriceArgs, 'input'>>;
   signUpOwner?: Resolver<ResolversTypes['AuthPayload'], ParentType, ContextType, RequireFields<MutationSignUpOwnerArgs, 'input'>>;
   signUpload?: Resolver<ResolversTypes['SignedUpload'], ParentType, ContextType>;
   updateCustomer?: Resolver<ResolversTypes['Customer'], ParentType, ContextType, RequireFields<MutationUpdateCustomerArgs, 'id' | 'input'>>;
@@ -1654,6 +1628,7 @@ export type PrintJobResolvers<ContextType = GraphQLContext, ParentType extends R
   placements?: Resolver<Array<ResolversTypes['PrintPlacement']>, ParentType, ContextType>;
   productName?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   rush?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
+  sheets?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
   shirtCount?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
   sizes?: Resolver<Array<ResolversTypes['PrintSizeQuantity']>, ParentType, ContextType>;
   stage?: Resolver<ResolversTypes['PrintStage'], ParentType, ContextType>;
@@ -1727,15 +1702,6 @@ export type PrintPlacementResolvers<ContextType = GraphQLContext, ParentType ext
   printSize?: Resolver<ResolversTypes['PrintSize'], ParentType, ContextType>;
 };
 
-export type PrintPriceResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['PrintPrice'] = ResolversParentTypes['PrintPrice']> = {
-  cost?: Resolver<Maybe<ResolversTypes['Money']>, ParentType, ContextType>;
-  id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
-  price?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
-  printSize?: Resolver<ResolversTypes['PrintSize'], ParentType, ContextType>;
-  sides?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
-  updatedAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
-};
-
 export type PrintSizeQuantityResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['PrintSizeQuantity'] = ResolversParentTypes['PrintSizeQuantity']> = {
   quantity?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
   size?: Resolver<ResolversTypes['Size'], ParentType, ContextType>;
@@ -1774,7 +1740,6 @@ export type QueryResolvers<ContextType = GraphQLContext, ParentType extends Reso
   printJobs?: Resolver<Array<ResolversTypes['PrintJob']>, ParentType, ContextType, Partial<QueryPrintJobsArgs>>;
   printOrder?: Resolver<ResolversTypes['PrintOrder'], ParentType, ContextType, RequireFields<QueryPrintOrderArgs, 'id'>>;
   printOrders?: Resolver<ResolversTypes['PrintOrderPage'], ParentType, ContextType, RequireFields<QueryPrintOrdersArgs, 'first'>>;
-  printPrices?: Resolver<Array<ResolversTypes['PrintPrice']>, ParentType, ContextType>;
   product?: Resolver<ResolversTypes['Product'], ParentType, ContextType, RequireFields<QueryProductArgs, 'id'>>;
   products?: Resolver<Array<ResolversTypes['Product']>, ParentType, ContextType, RequireFields<QueryProductsArgs, 'includeInactive'>>;
   quotePrintOrder?: Resolver<ResolversTypes['PrintOrderQuote'], ParentType, ContextType, RequireFields<QueryQuotePrintOrderArgs, 'input'>>;
@@ -1983,7 +1948,6 @@ export type Resolvers<ContextType = GraphQLContext> = {
   PrintOrderPage?: PrintOrderPageResolvers<ContextType>;
   PrintOrderQuote?: PrintOrderQuoteResolvers<ContextType>;
   PrintPlacement?: PrintPlacementResolvers<ContextType>;
-  PrintPrice?: PrintPriceResolvers<ContextType>;
   PrintSizeQuantity?: PrintSizeQuantityResolvers<ContextType>;
   PrintStageEvent?: PrintStageEventResolvers<ContextType>;
   Product?: ProductResolvers<ContextType>;

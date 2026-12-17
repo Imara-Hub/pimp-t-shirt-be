@@ -11,8 +11,17 @@ export const UNCOLLECTED_DAYS = 14;
 
 export type PrintOrderStatus = (typeof PRINT_ORDER_STATUSES)[number];
 
-/** Shirts (each with its prints), the design fee, the rush fee. */
-export const PRINT_LINE_KINDS = ['SHIRT', 'DESIGN_FEE', 'RUSH_FEE'] as const;
+/** Plain shirts, the DTF sheets the designs are printed on, the design fee, the rush fee. */
+export const PRINT_LINE_KINDS = ['SHIRT', 'DTF_SHEETS', 'DESIGN_FEE', 'RUSH_FEE'] as const;
+
+/** One DTF sheet is 57 × 100 cm of film. Fixed by the shop; whole sheets only. */
+export const DTF_SHEET_PRICE = 15_000;
+
+/** What a sheet costs the shop (film, ink, powder). Not known yet, so profit on printing is overstated. */
+export const DTF_SHEET_COST = 0;
+
+/** Most sheets one order can use. */
+export const MAX_DTF_SHEETS = 100;
 
 export type PrintLineKind = (typeof PRINT_LINE_KINDS)[number];
 

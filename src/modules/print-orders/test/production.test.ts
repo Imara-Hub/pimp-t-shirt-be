@@ -156,16 +156,16 @@ describe('logSpoilage', () => {
     await moveTo(id, 'PRINTING');
 
     const result = await as(manager, SPOIL, { id, input: { size: 'M', quantity: 1, reason: 'Ink smudged' } });
-    // One M costs 8,000 for the shirt plus 5,500 for the A4 front-and-back print.
+    // One M costs the shop 8,000. DTF sheets cost nothing yet, so the print adds nothing.
     expect(result.data?.logSpoilage?.misprints).toEqual([
-      { size: 'M', sku: expect.stringMatching(/-M$/), quantity: 1, reason: 'Ink smudged', wasteCost: 13_500, actorName: 'Baraka Mollel' },
+      { size: 'M', sku: expect.stringMatching(/-M$/), quantity: 1, reason: 'Ink smudged', wasteCost: 8_000, actorName: 'Baraka Mollel' },
     ]);
     expect(await variant(shop.shirt.variantId)).toMatchObject({ onHand: 9, reserved: 2 });
 
     const audit = await AuditLogModel.findOne({ action: 'MISPRINT_LOGGED' }).lean().orFail();
     expect(audit).toMatchObject({ entityType: 'PRINT_ORDER', reason: 'Ink smudged' });
     expect(audit.changes).toEqual(
-      expect.arrayContaining([{ field: 'wasteCost', from: null, to: '13500' }]),
+      expect.arrayContaining([{ field: 'wasteCost', from: null, to: '8000' }]),
     );
   });
 

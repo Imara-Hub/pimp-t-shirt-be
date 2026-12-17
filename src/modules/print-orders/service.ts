@@ -6,10 +6,13 @@ import { findByIdOrThrow, findRequestRetry, runOncePerRequest } from '../../lib/
 import { appError, ErrorCode, notFound } from '../../lib/errors/errors.ts';
 import { createdBetween, findPage, pageArgs, type Page } from '../../lib/pagination/pagination.ts';
 import { fieldError, parseInput } from '../../lib/validation/validation.ts';
-import { PRINT_SIZES, SIZES, type PrintSize } from '../../shared/constants/catalogue.ts';
+import { PRINT_SIZES, SIZES } from '../../shared/constants/catalogue.ts';
 import type { PaymentMethod } from '../../shared/constants/payments.ts';
 import {
   DEFAULT_DEPOSIT_PERCENT,
+  DTF_SHEET_COST,
+  DTF_SHEET_PRICE,
+  MAX_DTF_SHEETS,
   PRINT_ORDER_STATUSES,
   PRINT_POSITIONS,
   PRINT_STAGES,
@@ -19,7 +22,7 @@ import { noteSchema } from '../../shared/schemas/note.ts';
 import { objectIdSchema } from '../../shared/schemas/object-id.ts';
 import { clientRequestIdSchema, paymentsSchema, sumAmounts } from '../../shared/schemas/payment.ts';
 import { distinct, quantitySchema } from '../../shared/schemas/quantity.ts';
-import { PrintPriceModel, ProductModel, type ProductDoc } from '../catalogue/model.ts';
+import { ProductModel, type ProductDoc } from '../catalogue/model.ts';
 import { getPricingSettings } from '../catalogue/service.ts';
 import { CustomerModel } from '../customers/model.ts';
 import type { PaymentRecord } from '../sales/model.ts';
@@ -37,7 +40,7 @@ import {
 } from './model.ts';
 import { uncollectedBefore } from './flags.ts';
 
-/** What decides the price: the shirt, how many of each size, the prints, rush and the deposit share. */
+/** What decides the price: the shirt, how many of each size, the DTF sheets, rush and the deposit share. */
 const specSchema = z.object({
   productId: objectIdSchema,
   sizes: z
@@ -53,6 +56,11 @@ const specSchema = z.object({
     .array(z.object({ position: z.enum(PRINT_POSITIONS), printSize: z.enum(PRINT_SIZES) }))
     .min(1, 'add where the design goes')
     .refine(distinct('position'), 'print each position only once'),
+  sheets: z
+    .number()
+    .int('must be whole sheets')
+    .min(1, 'must be at least 1 sheet')
+    .max(MAX_DTF_SHEETS, `must be at most ${MAX_DTF_SHEETS} sheets`),
   rush: z.boolean().default(false),
   depositPercent: z.number().int('must be a whole number').min(0).max(100).default(DEFAULT_DEPOSIT_PERCENT),
 });
@@ -112,38 +120,12 @@ function checkDeposit(spec: Spec, canLowerDeposit: boolean): void {
 }
 
 /**
- * Prices an order from the catalogue. Each shirt costs its price plus its prints. Placements of the same print size
- * are charged in pairs at the 2-sided price, any one left over at the 1-sided price. The design fee and, for rush,
- * the rush fee are lines of their own.
+ * Prices an order: each shirt at its catalogue price, the DTF sheets the designs fill at the fixed sheet price, and
+ * the design fee and, for rush, the rush fee as lines of their own. Where the designs go does not change the price.
  */
 async function priceSpec(spec: Spec, session?: ClientSession): Promise<Quote> {
   const product = await findByIdOrThrow(ProductModel, spec.productId, 'Product', session);
   if (!product.active) throw fieldError('productId', `${product.name} is no longer sold.`);
-
-  const prices = await PrintPriceModel.find().session(session ?? null);
-  const priceOf = (printSize: PrintSize, sides: 1 | 2) => {
-    const price = prices.find((p) => p.printSize === printSize && p.sides === sides);
-    if (!price) {
-      throw fieldError('placements', `No price is set for an ${printSize} print on ${sides} side${sides === 1 ? '' : 's'}.`);
-    }
-    return price;
-  };
-  let printPrice = 0;
-  let printCost = 0;
-  for (const printSize of PRINT_SIZES) {
-    const count = spec.placements.filter((placement) => placement.printSize === printSize).length;
-    const pairs = Math.floor(count / 2);
-    if (pairs > 0) {
-      const twoSided = priceOf(printSize, 2);
-      printPrice += pairs * twoSided.price;
-      printCost += pairs * twoSided.cost;
-    }
-    if (count % 2 === 1) {
-      const oneSided = priceOf(printSize, 1);
-      printPrice += oneSided.price;
-      printCost += oneSided.cost;
-    }
-  }
 
   const lines: Quote['lines'] = [...spec.sizes]
     .sort((a, b) => SIZES.indexOf(a.size) - SIZES.indexOf(b.size))
@@ -153,9 +135,10 @@ async function priceSpec(spec: Spec, session?: ClientSession): Promise<Quote> {
       sku: null,
       size,
       quantity,
-      unitPrice: product.price + printPrice,
-      costAtSale: product.cost + printCost,
+      unitPrice: product.price,
+      costAtSale: product.cost,
     }));
+  lines.push({ kind: 'DTF_SHEETS', variantId: null, sku: null, size: null, quantity: spec.sheets, unitPrice: DTF_SHEET_PRICE, costAtSale: DTF_SHEET_COST });
   const { designFee, rushFee } = await getPricingSettings();
   if (designFee > 0) lines.push({ kind: 'DESIGN_FEE', variantId: null, sku: null, size: null, quantity: 1, unitPrice: designFee, costAtSale: 0 });
   if (spec.rush && rushFee > 0) lines.push({ kind: 'RUSH_FEE', variantId: null, sku: null, size: null, quantity: 1, unitPrice: rushFee, costAtSale: 0 });

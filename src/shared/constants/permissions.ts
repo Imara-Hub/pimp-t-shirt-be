@@ -23,13 +23,11 @@ export const PERMISSIONS = {
   auditLog: ['OWNER'],
   products: ROLES,
   product: ROLES,
-  printPrices: ROLES,
   pricingSettings: ROLES,
   /** Field-level: shirt and print costs (margins) are hidden from other roles. */
   viewCost: MANAGERS,
   createProduct: MANAGERS,
   updateProduct: MANAGERS,
-  setPrintPrice: MANAGERS,
   updatePricingSettings: MANAGERS,
   /** Everyone sees what is on the shelf; only Owner and Manager change it or read its history. */
   stock: ROLES,

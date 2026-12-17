@@ -66,13 +66,13 @@ describe('collectPrintOrder', () => {
     const { id } = await order();
     const short = await as(cashier, COLLECT, { id, input: { payments: [{ method: 'CASH', amount: 50_000 }] } });
     expect(short.errors?.[0]?.extensions?.issues).toEqual([
-      { path: 'payments', message: '2000 is still to pay: take the full balance before handing it over.' },
+      { path: 'payments', message: '5000 is still to pay: take the full balance before handing it over.' },
     ]);
 
-    const result = await as(cashier, COLLECT, { id, input: { payments: [{ method: 'MPESA', amount: 52_000, reference: 'QK1' }] } });
+    const result = await as(cashier, COLLECT, { id, input: { payments: [{ method: 'MPESA', amount: 55_000, reference: 'QK1' }] } });
     expect(result.data?.collectPrintOrder).toMatchObject({
       status: 'COLLECTED',
-      paid: 104_000,
+      paid: 110_000,
       balance: 0,
       collected: { actorName: 'Asha Juma' },
       customer: { balanceOwed: 0 },
@@ -81,7 +81,7 @@ describe('collectPrintOrder', () => {
     expect(await variant(shop.largeId)).toMatchObject({ onHand: 4, reserved: 0 });
     const shift = await ShiftModel.findOne({ userId: cashier.user._id }).lean().orFail();
     expect(shift.salesCount).toBe(1);
-    expect(shift.takings).toMatchObject({ CASH: 52_000, MPESA: 52_000 });
+    expect(shift.takings).toMatchObject({ CASH: 55_000, MPESA: 55_000 });
 
     expect((await as(cashier, COLLECT, { id })).errors?.[0]?.message).toBe('P-000001 is already collected.');
     expect((await as(manager, JOBS)).data).toEqual({ printJobs: [] });
@@ -94,7 +94,7 @@ describe('collectPrintOrder', () => {
     );
     await as(cashier, /* GraphQL */ `mutation ($id: ID!, $input: AddPrintOrderPaymentInput!) { addPrintOrderPayment(id: $id, input: $input) { id } }`, {
       id: waiting.id,
-      input: { clientRequestId: randomUUID(), payments: [{ method: 'CASH', amount: 52_000 }] },
+      input: { clientRequestId: randomUUID(), payments: [{ method: 'CASH', amount: 55_000 }] },
     });
     for (const stage of ['PRINTING', 'QUALITY_CHECK', 'READY']) await as(manager, MOVE, { id: waiting.id, input: { stage } });
     expect((await as(cashier, COLLECT, { id: waiting.id })).data?.collectPrintOrder).toMatchObject({ status: 'COLLECTED' });

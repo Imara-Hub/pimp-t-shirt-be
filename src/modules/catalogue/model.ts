@@ -1,5 +1,5 @@
 import { model, Schema, type HydratedDocument } from 'mongoose';
-import { PRINT_SIDES, PRINT_SIZES, PRODUCT_TYPES, type PrintSize, type ProductType } from '../../shared/constants/catalogue.ts';
+import { PRODUCT_TYPES, type ProductType } from '../../shared/constants/catalogue.ts';
 
 interface ProductRecord {
   name: string;
@@ -32,30 +32,6 @@ const productSchema = new Schema<ProductRecord>(
 
 export type ProductDoc = HydratedDocument<ProductRecord>;
 export const ProductModel = model<ProductRecord>('Product', productSchema);
-
-interface PrintPriceRecord {
-  printSize: PrintSize;
-  sides: (typeof PRINT_SIDES)[number];
-  /** TZS charged per shirt for this print. */
-  price: number;
-  /** TZS this print costs the shop (film, powder, ink). */
-  cost: number;
-  updatedAt: Date;
-}
-
-const printPriceSchema = new Schema<PrintPriceRecord>(
-  {
-    printSize: { type: String, enum: PRINT_SIZES, required: true },
-    sides: { type: Number, enum: PRINT_SIDES, required: true },
-    price: { type: Number, required: true, min: 0 },
-    cost: { type: Number, required: true, min: 0 },
-  },
-  { timestamps: { createdAt: false, updatedAt: true } },
-);
-printPriceSchema.index({ printSize: 1, sides: 1 }, { unique: true });
-
-export type PrintPriceDoc = HydratedDocument<PrintPriceRecord>;
-export const PrintPriceModel = model<PrintPriceRecord>('PrintPrice', printPriceSchema);
 
 /** The key of the one pricing-settings document. */
 export const PRICING_KEY = 'pricing';
