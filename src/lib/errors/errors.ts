@@ -7,6 +7,8 @@ export const ErrorCode = {
   NOT_FOUND: 'NOT_FOUND',
   /** Not enough stock for a sale, reservation or reduction. */
   INSUFFICIENT_STOCK: 'INSUFFICIENT_STOCK',
+  /** Selling or refunding needs an open shift: the money goes through a till. */
+  NO_OPEN_SHIFT: 'NO_OPEN_SHIFT',
   INTERNAL_SERVER_ERROR: 'INTERNAL_SERVER_ERROR',
 } as const;
 
@@ -19,6 +21,7 @@ const PUBLIC_CODES: ReadonlySet<unknown> = new Set<ErrorCode>([
   ErrorCode.FORBIDDEN,
   ErrorCode.NOT_FOUND,
   ErrorCode.INSUFFICIENT_STOCK,
+  ErrorCode.NO_OPEN_SHIFT,
 ]);
 
 /** The one way to create an API error: a GraphQLError carrying one of our codes. */

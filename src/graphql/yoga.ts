@@ -7,6 +7,8 @@ import { authResolvers } from '../modules/auth/resolvers.ts';
 import { catalogueResolvers } from '../modules/catalogue/resolvers.ts';
 import { customersResolvers } from '../modules/customers/resolvers.ts';
 import { healthResolvers } from '../modules/health/resolvers.ts';
+import { salesResolvers } from '../modules/sales/resolvers.ts';
+import { shiftsResolvers } from '../modules/shifts/resolvers.ts';
 import { stockResolvers } from '../modules/stock/resolvers.ts';
 import { usersResolvers } from '../modules/users/resolvers.ts';
 import type { Resolvers } from '../types/graphql.ts';
@@ -30,6 +32,8 @@ const resolvers: Resolvers[] = [
   catalogueResolvers,
   stockResolvers,
   customersResolvers,
+  shiftsResolvers,
+  salesResolvers,
 ];
 
 export function createYogaServer(options: { isDev: boolean }) {

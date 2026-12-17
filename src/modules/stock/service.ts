@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { auditChanges, recordAudit } from '../../lib/audit/audit.ts';
 import { findByIdOrThrow } from '../../lib/db/find.ts';
 import { appError, ErrorCode, notFound } from '../../lib/errors/errors.ts';
-import { pageArgs, toPage, type Page } from '../../lib/pagination/pagination.ts';
+import { findPage, pageArgs, type Page } from '../../lib/pagination/pagination.ts';
 import { searchPattern, searchSchema } from '../../lib/search/search.ts';
 import { noteSchema } from '../../shared/schemas/note.ts';
 import { fieldError, parseInput } from '../../lib/validation/validation.ts';
@@ -259,9 +259,7 @@ export async function listStockMovements(input: unknown): Promise<Page<StockMove
   if (filter?.variantId) query.variantId = filter.variantId;
   if (filter?.productId) query.productId = filter.productId;
   if (filter?.reason) query.reason = filter.reason;
-  if (after) query._id = { $lt: after };
-  const rows = await StockMovementModel.find(query).sort({ _id: -1 }).limit(first + 1).exec();
-  return toPage(rows, first);
+  return findPage(StockMovementModel, query, { first, after });
 }
 
 /** Shirts that can still be sold or reserved. */
