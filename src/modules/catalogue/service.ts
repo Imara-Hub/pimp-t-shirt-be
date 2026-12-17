@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { auditChanges, recordAudit } from '../../lib/audit/audit.ts';
 import { nextSequence } from '../../lib/counters/counters.ts';
 import { findByIdOrThrow } from '../../lib/db/find.ts';
-import { searchPattern } from '../../lib/search/search.ts';
+import { searchPattern, searchSchema } from '../../lib/search/search.ts';
 import { hasChanges, parseInput } from '../../lib/validation/validation.ts';
 import {
   PRINT_SIDES,
@@ -26,7 +26,7 @@ import {
 const lowStockLevelSchema = z.number().int('must be a whole number').min(0, 'cannot be negative');
 
 const listProductsSchema = z.object({
-  search: z.string().trim().max(80).nullish(),
+  search: searchSchema,
   type: z.enum(PRODUCT_TYPES).nullish(),
   includeInactive: z.boolean().nullish(),
 });

@@ -3,6 +3,7 @@ import type { UserDoc } from '../modules/users/model.ts';
 import type { AuditLogDoc } from '../modules/audit/model.ts';
 import type { ProductDoc, PrintPriceDoc } from '../modules/catalogue/model.ts';
 import type { VariantDoc, StockMovementDoc } from '../modules/stock/model.ts';
+import type { CustomerDoc } from '../modules/customers/model.ts';
 import type { GraphQLContext } from '../graphql/context.ts';
 export type Maybe<T> = T | null;
 export type InputMaybe<T> = Maybe<T>;
@@ -107,6 +108,14 @@ export type AuthPayload = {
   user: User;
 };
 
+export type CreateCustomerInput = {
+  name: Scalars['String']['input'];
+  /** At most 200 characters. */
+  note?: InputMaybe<Scalars['String']['input']>;
+  /** Tanzanian mobile number, e.g. 0712345678. */
+  phone: Scalars['String']['input'];
+};
+
 export type CreateProductInput = {
   cost: Scalars['Money']['input'];
   lowStockLevel: Scalars['Int']['input'];
@@ -122,6 +131,25 @@ export type CreateUserInput = {
   /** 4 or 6 digits. */
   pin: Scalars['String']['input'];
   role: Role;
+};
+
+/** Someone who buys or orders prints. There is no credit: a customer is only a name and a way to reach them. */
+export type Customer = {
+  __typename?: 'Customer';
+  createdAt: Scalars['DateTime']['output'];
+  id: Scalars['ID']['output'];
+  name: Scalars['String']['output'];
+  note?: Maybe<Scalars['String']['output']>;
+  /** Normalised to +255XXXXXXXXX. Unique: one customer per number. */
+  phone: Scalars['String']['output'];
+  updatedAt: Scalars['DateTime']['output'];
+};
+
+export type CustomerPage = {
+  __typename?: 'CustomerPage';
+  items: Array<Customer>;
+  /** Pass as `after` for the next page; null on the last page. */
+  nextCursor?: Maybe<Scalars['ID']['output']>;
 };
 
 export type DbStatus =
@@ -146,6 +174,8 @@ export type Mutation = {
   __typename?: 'Mutation';
   /** Owner or Manager. Fails with INSUFFICIENT_STOCK if it would take more than is available. */
   adjustStock: Variant;
+  /** Owner, Manager and Cashier. A phone already on file is refused with the customer it belongs to. */
+  createCustomer: Customer;
   /** Owner or Manager. */
   createProduct: Product;
   /** Owner only. */
@@ -160,6 +190,8 @@ export type Mutation = {
   setPrintPrice: PrintPrice;
   /** Public, and works only once: creates the first Owner while the shop has no accounts, and logs them in. */
   signUpOwner: AuthPayload;
+  /** Owner, Manager and Cashier. */
+  updateCustomer: Customer;
   /** Owner or Manager. */
   updatePricingSettings: PricingSettings;
   /** Owner or Manager. Set `active: false` to stop selling a product; it is never deleted. */
@@ -171,6 +203,11 @@ export type Mutation = {
 
 export type MutationAdjustStockArgs = {
   input: AdjustStockInput;
+};
+
+
+export type MutationCreateCustomerArgs = {
+  input: CreateCustomerInput;
 };
 
 
@@ -206,6 +243,12 @@ export type MutationSetPrintPriceArgs = {
 
 export type MutationSignUpOwnerArgs = {
   input: SignUpOwnerInput;
+};
+
+
+export type MutationUpdateCustomerArgs = {
+  id: Scalars['ID']['input'];
+  input: UpdateCustomerInput;
 };
 
 
@@ -281,6 +324,10 @@ export type Query = {
   __typename?: 'Query';
   /** Owner only. `first` is 1 to 200. */
   auditLog: AuditLogPage;
+  /** Owner, Manager and Cashier. */
+  customer: Customer;
+  /** Newest first. `search` matches the name, or the phone however it is typed (0712…, 712…, +255712…). Owner, Manager and Cashier. */
+  customers: CustomerPage;
   /** Public liveness check. No login required. */
   health: Health;
   /** Sizes and colours of active products at or below their low-stock level, emptiest first. */
@@ -308,6 +355,18 @@ export type QueryAuditLogArgs = {
   after?: InputMaybe<Scalars['ID']['input']>;
   filter?: InputMaybe<AuditLogFilter>;
   first?: InputMaybe<Scalars['Int']['input']>;
+};
+
+
+export type QueryCustomerArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
+export type QueryCustomersArgs = {
+  after?: InputMaybe<Scalars['ID']['input']>;
+  first?: Scalars['Int']['input'];
+  search?: InputMaybe<Scalars['String']['input']>;
 };
 
 
@@ -437,6 +496,13 @@ export type StockReason =
   | 'SALE'
   /** Damaged shirts written off. */
   | 'SPOILAGE';
+
+/** Only the fields you send are changed. An empty note clears it. */
+export type UpdateCustomerInput = {
+  name?: InputMaybe<Scalars['String']['input']>;
+  note?: InputMaybe<Scalars['String']['input']>;
+  phone?: InputMaybe<Scalars['String']['input']>;
+};
 
 /** Only the fees you send are changed. */
 export type UpdatePricingSettingsInput = {
@@ -577,8 +643,11 @@ export type ResolversTypes = {
   AuditLogPage: ResolverTypeWrapper<Omit<AuditLogPage, 'items'> & { items: Array<ResolversTypes['AuditLogEntry']> }>;
   AuthPayload: ResolverTypeWrapper<Omit<AuthPayload, 'user'> & { user: ResolversTypes['User'] }>;
   Boolean: ResolverTypeWrapper<Scalars['Boolean']['output']>;
+  CreateCustomerInput: CreateCustomerInput;
   CreateProductInput: CreateProductInput;
   CreateUserInput: CreateUserInput;
+  Customer: ResolverTypeWrapper<CustomerDoc>;
+  CustomerPage: ResolverTypeWrapper<Omit<CustomerPage, 'items'> & { items: Array<ResolversTypes['Customer']> }>;
   DateTime: ResolverTypeWrapper<Scalars['DateTime']['output']>;
   DbStatus: DbStatus;
   Health: ResolverTypeWrapper<Health>;
@@ -606,6 +675,7 @@ export type ResolversTypes = {
   StockMovementPage: ResolverTypeWrapper<Omit<StockMovementPage, 'items'> & { items: Array<ResolversTypes['StockMovement']> }>;
   StockReason: StockReason;
   String: ResolverTypeWrapper<Scalars['String']['output']>;
+  UpdateCustomerInput: UpdateCustomerInput;
   UpdatePricingSettingsInput: UpdatePricingSettingsInput;
   UpdateProductInput: UpdateProductInput;
   UpdateUserInput: UpdateUserInput;
@@ -622,8 +692,11 @@ export type ResolversParentTypes = {
   AuditLogPage: Omit<AuditLogPage, 'items'> & { items: Array<ResolversParentTypes['AuditLogEntry']> };
   AuthPayload: Omit<AuthPayload, 'user'> & { user: ResolversParentTypes['User'] };
   Boolean: Scalars['Boolean']['output'];
+  CreateCustomerInput: CreateCustomerInput;
   CreateProductInput: CreateProductInput;
   CreateUserInput: CreateUserInput;
+  Customer: CustomerDoc;
+  CustomerPage: Omit<CustomerPage, 'items'> & { items: Array<ResolversParentTypes['Customer']> };
   DateTime: Scalars['DateTime']['output'];
   Health: Health;
   ID: Scalars['ID']['output'];
@@ -644,6 +717,7 @@ export type ResolversParentTypes = {
   StockMovementFilter: StockMovementFilter;
   StockMovementPage: Omit<StockMovementPage, 'items'> & { items: Array<ResolversParentTypes['StockMovement']> };
   String: Scalars['String']['output'];
+  UpdateCustomerInput: UpdateCustomerInput;
   UpdatePricingSettingsInput: UpdatePricingSettingsInput;
   UpdateProductInput: UpdateProductInput;
   UpdateUserInput: UpdateUserInput;
@@ -680,6 +754,20 @@ export type AuthPayloadResolvers<ContextType = GraphQLContext, ParentType extend
   user?: Resolver<ResolversTypes['User'], ParentType, ContextType>;
 };
 
+export type CustomerResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['Customer'] = ResolversParentTypes['Customer']> = {
+  createdAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
+  id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
+  name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  note?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  phone?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  updatedAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
+};
+
+export type CustomerPageResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['CustomerPage'] = ResolversParentTypes['CustomerPage']> = {
+  items?: Resolver<Array<ResolversTypes['Customer']>, ParentType, ContextType>;
+  nextCursor?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
+};
+
 export interface DateTimeScalarConfig extends GraphQLScalarTypeConfig<ResolversTypes['DateTime'], any> {
   name: 'DateTime';
 }
@@ -697,6 +785,7 @@ export interface MoneyScalarConfig extends GraphQLScalarTypeConfig<ResolversType
 
 export type MutationResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['Mutation'] = ResolversParentTypes['Mutation']> = {
   adjustStock?: Resolver<ResolversTypes['Variant'], ParentType, ContextType, RequireFields<MutationAdjustStockArgs, 'input'>>;
+  createCustomer?: Resolver<ResolversTypes['Customer'], ParentType, ContextType, RequireFields<MutationCreateCustomerArgs, 'input'>>;
   createProduct?: Resolver<ResolversTypes['Product'], ParentType, ContextType, RequireFields<MutationCreateProductArgs, 'input'>>;
   createUser?: Resolver<ResolversTypes['User'], ParentType, ContextType, RequireFields<MutationCreateUserArgs, 'input'>>;
   deactivateUser?: Resolver<ResolversTypes['User'], ParentType, ContextType, RequireFields<MutationDeactivateUserArgs, 'id'>>;
@@ -704,6 +793,7 @@ export type MutationResolvers<ContextType = GraphQLContext, ParentType extends R
   receiveStock?: Resolver<Array<ResolversTypes['Variant']>, ParentType, ContextType, RequireFields<MutationReceiveStockArgs, 'input'>>;
   setPrintPrice?: Resolver<ResolversTypes['PrintPrice'], ParentType, ContextType, RequireFields<MutationSetPrintPriceArgs, 'input'>>;
   signUpOwner?: Resolver<ResolversTypes['AuthPayload'], ParentType, ContextType, RequireFields<MutationSignUpOwnerArgs, 'input'>>;
+  updateCustomer?: Resolver<ResolversTypes['Customer'], ParentType, ContextType, RequireFields<MutationUpdateCustomerArgs, 'id' | 'input'>>;
   updatePricingSettings?: Resolver<ResolversTypes['PricingSettings'], ParentType, ContextType, RequireFields<MutationUpdatePricingSettingsArgs, 'input'>>;
   updateProduct?: Resolver<ResolversTypes['Product'], ParentType, ContextType, RequireFields<MutationUpdateProductArgs, 'id' | 'input'>>;
   updateUser?: Resolver<ResolversTypes['User'], ParentType, ContextType, RequireFields<MutationUpdateUserArgs, 'id' | 'input'>>;
@@ -738,6 +828,8 @@ export type ProductResolvers<ContextType = GraphQLContext, ParentType extends Re
 
 export type QueryResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['Query'] = ResolversParentTypes['Query']> = {
   auditLog?: Resolver<ResolversTypes['AuditLogPage'], ParentType, ContextType, RequireFields<QueryAuditLogArgs, 'first'>>;
+  customer?: Resolver<ResolversTypes['Customer'], ParentType, ContextType, RequireFields<QueryCustomerArgs, 'id'>>;
+  customers?: Resolver<ResolversTypes['CustomerPage'], ParentType, ContextType, RequireFields<QueryCustomersArgs, 'first'>>;
   health?: Resolver<ResolversTypes['Health'], ParentType, ContextType>;
   lowStock?: Resolver<Array<ResolversTypes['Variant']>, ParentType, ContextType>;
   me?: Resolver<ResolversTypes['User'], ParentType, ContextType>;
@@ -800,6 +892,8 @@ export type Resolvers<ContextType = GraphQLContext> = {
   AuditLogEntry?: AuditLogEntryResolvers<ContextType>;
   AuditLogPage?: AuditLogPageResolvers<ContextType>;
   AuthPayload?: AuthPayloadResolvers<ContextType>;
+  Customer?: CustomerResolvers<ContextType>;
+  CustomerPage?: CustomerPageResolvers<ContextType>;
   DateTime?: GraphQLScalarType;
   Health?: HealthResolvers<ContextType>;
   Money?: GraphQLScalarType;

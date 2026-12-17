@@ -17,6 +17,7 @@ const config: CodegenConfig = {
           Product: '../modules/catalogue/model.ts#ProductDoc',
           PrintPrice: '../modules/catalogue/model.ts#PrintPriceDoc',
           Variant: '../modules/stock/model.ts#VariantDoc',
+          Customer: '../modules/customers/model.ts#CustomerDoc',
           StockMovement: '../modules/stock/model.ts#StockMovementDoc',
         },
       },

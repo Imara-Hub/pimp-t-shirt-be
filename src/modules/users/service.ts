@@ -1,7 +1,7 @@
-import mongoose, { mongo, type ClientSession } from 'mongoose';
+import mongoose, { type ClientSession } from 'mongoose';
 import { z } from 'zod';
 import { auditChanges, recordAudit } from '../../lib/audit/audit.ts';
-import { findByIdOrThrow } from '../../lib/db/find.ts';
+import { findByIdOrThrow, isDuplicateKey } from '../../lib/db/find.ts';
 import { hashPin } from '../../lib/pin/pin.ts';
 import { fieldError, hasChanges, parseInput } from '../../lib/validation/validation.ts';
 import type { AuditAction } from '../../shared/constants/audit.ts';
@@ -156,7 +156,7 @@ async function writeUser(write: (session: ClientSession) => Promise<UserDoc>): P
   try {
     return await mongoose.connection.transaction(write);
   } catch (error) {
-    if (error instanceof mongo.MongoServerError && error.code === 11000) {
+    if (isDuplicateKey(error)) {
       throw fieldError('phone', 'A user with this phone number already exists.');
     }
     throw error;

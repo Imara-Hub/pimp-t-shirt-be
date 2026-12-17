@@ -4,7 +4,8 @@ import { auditChanges, recordAudit } from '../../lib/audit/audit.ts';
 import { findByIdOrThrow } from '../../lib/db/find.ts';
 import { appError, ErrorCode, notFound } from '../../lib/errors/errors.ts';
 import { pageArgs, toPage, type Page } from '../../lib/pagination/pagination.ts';
-import { searchPattern } from '../../lib/search/search.ts';
+import { searchPattern, searchSchema } from '../../lib/search/search.ts';
+import { noteSchema } from '../../shared/schemas/note.ts';
 import { fieldError, parseInput } from '../../lib/validation/validation.ts';
 import { SIZES, type Size } from '../../shared/constants/catalogue.ts';
 import { ADJUST_REASONS, MAX_STOCK_QUANTITY, STOCK_REASONS, type StockReason } from '../../shared/constants/stock.ts';
@@ -112,7 +113,6 @@ const colourSchema = z
   .pipe(z.string().min(1, 'is required').max(30, 'must be at most 30 characters'))
   .refine((colour) => colourKey(colour) !== '', 'must contain a letter or a digit');
 
-const noteSchema = z.string().trim().max(200, 'must be at most 200 characters');
 
 const receiveStockSchema = z.object({
   productId: objectIdSchema,
@@ -217,7 +217,7 @@ export async function adjustStock(actor: UserDoc, input: unknown): Promise<Varia
 
 const listStockSchema = z.object({
   productId: objectIdSchema.nullish(),
-  search: z.string().trim().max(80).nullish(),
+  search: searchSchema,
 });
 
 /** Stock per variant, by product code, then colour, then size. `search` matches the SKU or colour. */
