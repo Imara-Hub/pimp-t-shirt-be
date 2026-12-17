@@ -300,6 +300,8 @@ export type Mutation = {
   setPrintPrice: PrintPrice;
   /** Public, and works only once: creates the first Owner while the shop has no accounts, and logs them in. */
   signUpOwner: AuthPayload;
+  /** Signs one design upload. BAD_USER_INPUT when uploads are not set up. */
+  signUpload: SignedUpload;
   /** Owner, Manager and Cashier. */
   updateCustomer: Customer;
   /** Owner or Manager. */
@@ -766,6 +768,8 @@ export type Query = {
   stock: Array<Variant>;
   /** Owner or Manager. `first` is 1 to 200. */
   stockMovements: StockMovementPage;
+  /** True when design uploads are set up on the server. */
+  uploadsEnabled: Scalars['Boolean']['output'];
   /** All staff accounts, active first, then by name. Owner only. */
   users: Array<User>;
 };
@@ -1008,6 +1012,19 @@ export type SignUpOwnerInput = {
   phone: Scalars['String']['input'];
   /** 4 or 6 digits. */
   pin: Scalars['String']['input'];
+};
+
+/** What the browser sends to Cloudinary with the file (as form fields: api_key, timestamp, folder, allowed_formats, signature). */
+export type SignedUpload = {
+  __typename?: 'SignedUpload';
+  allowedFormats: Scalars['String']['output'];
+  apiKey: Scalars['String']['output'];
+  folder: Scalars['String']['output'];
+  /** Larger files are refused before uploading. */
+  maxBytes: Scalars['Int']['output'];
+  signature: Scalars['String']['output'];
+  timestamp: Scalars['Int']['output'];
+  uploadUrl: Scalars['String']['output'];
 };
 
 export type Size =
@@ -1302,6 +1319,7 @@ export type ResolversTypes = {
   ShiftPage: ResolverTypeWrapper<Omit<ShiftPage, 'items'> & { items: Array<ResolversTypes['Shift']> }>;
   ShiftStatus: ShiftStatus;
   SignUpOwnerInput: SignUpOwnerInput;
+  SignedUpload: ResolverTypeWrapper<SignedUpload>;
   Size: Size;
   SizeQuantityInput: SizeQuantityInput;
   StaffSales: ResolverTypeWrapper<SalesTotals>;
@@ -1387,6 +1405,7 @@ export type ResolversParentTypes = {
   ShiftFilter: ShiftFilter;
   ShiftPage: Omit<ShiftPage, 'items'> & { items: Array<ResolversParentTypes['Shift']> };
   SignUpOwnerInput: SignUpOwnerInput;
+  SignedUpload: SignedUpload;
   SizeQuantityInput: SizeQuantityInput;
   StaffSales: SalesTotals;
   StockMovement: StockMovementDoc;
@@ -1490,6 +1509,7 @@ export type MutationResolvers<ContextType = GraphQLContext, ParentType extends R
   refundSale?: Resolver<ResolversTypes['Sale'], ParentType, ContextType, RequireFields<MutationRefundSaleArgs, 'id' | 'input'>>;
   setPrintPrice?: Resolver<ResolversTypes['PrintPrice'], ParentType, ContextType, RequireFields<MutationSetPrintPriceArgs, 'input'>>;
   signUpOwner?: Resolver<ResolversTypes['AuthPayload'], ParentType, ContextType, RequireFields<MutationSignUpOwnerArgs, 'input'>>;
+  signUpload?: Resolver<ResolversTypes['SignedUpload'], ParentType, ContextType>;
   updateCustomer?: Resolver<ResolversTypes['Customer'], ParentType, ContextType, RequireFields<MutationUpdateCustomerArgs, 'id' | 'input'>>;
   updatePricingSettings?: Resolver<ResolversTypes['PricingSettings'], ParentType, ContextType, RequireFields<MutationUpdatePricingSettingsArgs, 'input'>>;
   updateProduct?: Resolver<ResolversTypes['Product'], ParentType, ContextType, RequireFields<MutationUpdateProductArgs, 'id' | 'input'>>;
@@ -1665,6 +1685,7 @@ export type QueryResolvers<ContextType = GraphQLContext, ParentType extends Reso
   shifts?: Resolver<ResolversTypes['ShiftPage'], ParentType, ContextType, RequireFields<QueryShiftsArgs, 'first'>>;
   stock?: Resolver<Array<ResolversTypes['Variant']>, ParentType, ContextType, Partial<QueryStockArgs>>;
   stockMovements?: Resolver<ResolversTypes['StockMovementPage'], ParentType, ContextType, RequireFields<QueryStockMovementsArgs, 'first'>>;
+  uploadsEnabled?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   users?: Resolver<Array<ResolversTypes['User']>, ParentType, ContextType>;
 };
 
@@ -1727,6 +1748,16 @@ export type ShiftResolvers<ContextType = GraphQLContext, ParentType extends Reso
 export type ShiftPageResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['ShiftPage'] = ResolversParentTypes['ShiftPage']> = {
   items?: Resolver<Array<ResolversTypes['Shift']>, ParentType, ContextType>;
   nextCursor?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
+};
+
+export type SignedUploadResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['SignedUpload'] = ResolversParentTypes['SignedUpload']> = {
+  allowedFormats?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  apiKey?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  folder?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  maxBytes?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  signature?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  timestamp?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  uploadUrl?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
 };
 
 export type StaffSalesResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['StaffSales'] = ResolversParentTypes['StaffSales']> = {
@@ -1811,6 +1842,7 @@ export type Resolvers<ContextType = GraphQLContext> = {
   SetupStatus?: SetupStatusResolvers<ContextType>;
   Shift?: ShiftResolvers<ContextType>;
   ShiftPage?: ShiftPageResolvers<ContextType>;
+  SignedUpload?: SignedUploadResolvers<ContextType>;
   StaffSales?: StaffSalesResolvers<ContextType>;
   StockMovement?: StockMovementResolvers<ContextType>;
   StockMovementPage?: StockMovementPageResolvers<ContextType>;

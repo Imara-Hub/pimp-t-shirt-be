@@ -1,0 +1,21 @@
+"What the browser sends to Cloudinary with the file (as form fields: api_key, timestamp, folder, allowed_formats, signature)."
+type SignedUpload {
+  uploadUrl: String!
+  apiKey: String!
+  timestamp: Int!
+  folder: String!
+  allowedFormats: String!
+  signature: String!
+  "Larger files are refused before uploading."
+  maxBytes: Int!
+}
+
+extend type Query {
+  "True when design uploads are set up on the server."
+  uploadsEnabled: Boolean!
+}
+
+extend type Mutation {
+  "Signs one design upload. BAD_USER_INPUT when uploads are not set up."
+  signUpload: SignedUpload!
+}
