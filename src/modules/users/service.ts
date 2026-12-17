@@ -1,7 +1,7 @@
-import mongoose, { isValidObjectId, mongo, type ClientSession } from 'mongoose';
+import mongoose, { mongo, type ClientSession } from 'mongoose';
 import { z } from 'zod';
 import { auditChanges, recordAudit } from '../../lib/audit/audit.ts';
-import { notFound } from '../../lib/errors/errors.ts';
+import { findByIdOrThrow } from '../../lib/db/find.ts';
 import { hashPin } from '../../lib/pin/pin.ts';
 import { fieldError, hasChanges, parseInput } from '../../lib/validation/validation.ts';
 import type { AuditAction } from '../../shared/constants/audit.ts';
@@ -130,10 +130,8 @@ async function applyUserChanges(
   });
 }
 
-async function findUser(id: string, session: ClientSession): Promise<UserDoc> {
-  const user = isValidObjectId(id) ? await UserModel.findById(id).session(session) : null;
-  if (!user) throw notFound('User');
-  return user;
+function findUser(id: string, session: ClientSession): Promise<UserDoc> {
+  return findByIdOrThrow(UserModel, id, 'User', session);
 }
 
 /**

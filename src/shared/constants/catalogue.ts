@@ -17,3 +17,8 @@ export type PrintSize = (typeof PRINT_SIZES)[number];
 
 /** A print covers one side of the shirt or both. */
 export const PRINT_SIDES = [1, 2] as const;
+
+/** Shirt sizes, smallest first. */
+export const SIZES = ['S', 'M', 'L', 'XL', 'XXL', 'XXXL'] as const;
+
+export type Size = (typeof SIZES)[number];

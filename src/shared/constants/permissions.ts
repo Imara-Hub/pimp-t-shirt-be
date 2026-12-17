@@ -18,6 +18,12 @@ export const PERMISSIONS = {
   updateProduct: ['OWNER', 'MANAGER'],
   setPrintPrice: ['OWNER', 'MANAGER'],
   updatePricingSettings: ['OWNER', 'MANAGER'],
+  /** Everyone sees what is on the shelf; only Owner and Manager change it or read its history. */
+  stock: ROLES,
+  lowStock: ROLES,
+  stockMovements: ['OWNER', 'MANAGER'],
+  receiveStock: ['OWNER', 'MANAGER'],
+  adjustStock: ['OWNER', 'MANAGER'],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

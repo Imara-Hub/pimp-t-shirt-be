@@ -1,0 +1,120 @@
+enum Size {
+  S
+  M
+  L
+  XL
+  XXL
+  XXXL
+}
+
+"Why stock changed."
+enum StockReason {
+  "Sold at the till."
+  SALE
+  "A delivery arrived."
+  RECEIVE
+  "Corrected after a count, up or down."
+  ADJUST
+  "Damaged shirts written off."
+  SPOILAGE
+  "Held for a print order; still on the shelf."
+  RESERVE
+  "A hold was freed."
+  RELEASE
+  "A customer brought shirts back."
+  RETURN
+}
+
+"The reasons a person can choose when correcting stock by hand."
+enum StockAdjustReason {
+  ADJUST
+  SPOILAGE
+}
+
+"One size and colour of a product, and how many the shop has."
+type Variant {
+  id: ID!
+  product: Product!
+  "As first received, e.g. Navy blue."
+  colour: String!
+  size: Size!
+  "Product code, colour and size, e.g. RN1-NAVY-BLUE-M."
+  sku: String!
+  "Shirts physically in the shop."
+  onHand: Int!
+  "Of those, held for print orders."
+  reserved: Int!
+  "onHand minus reserved: what can still be sold."
+  available: Int!
+  "True when available is at or below the product's low-stock level."
+  low: Boolean!
+}
+
+"One change to one variant's stock."
+type StockMovement {
+  id: ID!
+  variant: Variant!
+  sku: String!
+  reason: StockReason!
+  "Signed change: to onHand, or to reserved for RESERVE and RELEASE."
+  quantity: Int!
+  onHandAfter: Int!
+  reservedAfter: Int!
+  note: String
+  "Who made the change, by name at the time."
+  actorName: String!
+  createdAt: DateTime!
+}
+
+type StockMovementPage {
+  "Newest first."
+  items: [StockMovement!]!
+  "Pass as `after` to get the next page; null on the last page."
+  nextCursor: ID
+}
+
+input StockMovementFilter {
+  variantId: ID
+  productId: ID
+  reason: StockReason
+}
+
+input SizeQuantityInput {
+  size: Size!
+  "1 to 10000."
+  quantity: Int!
+}
+
+"A delivery of one colour of one product. Typing the colour differently later still finds it: 'navy blue' = 'Navy Blue'."
+input ReceiveStockInput {
+  productId: ID!
+  colour: String!
+  "Each size at most once."
+  quantities: [SizeQuantityInput!]!
+  note: String
+}
+
+input AdjustStockInput {
+  variantId: ID!
+  reason: StockAdjustReason!
+  "ADJUST: the change, + or −. SPOILAGE: how many shirts were spoiled (positive)."
+  quantity: Int!
+  "Why, 3 to 200 characters. Kept in the audit log."
+  note: String!
+}
+
+type Query {
+  "Stock per size and colour, by product code, colour, then size. `search` matches the SKU or colour."
+  stock(productId: ID, search: String): [Variant!]!
+  "Sizes and colours of active products at or below their low-stock level, emptiest first."
+  lowStock: [Variant!]!
+  "Owner or Manager. `first` is 1 to 200."
+  stockMovements(filter: StockMovementFilter, first: Int = 50, after: ID): StockMovementPage!
+}
+
+type Mutation {
+  "Owner or Manager. Creates the size and colour on its first delivery. Returns the received variants, S to XXXL."
+  receiveStock(input: ReceiveStockInput!): [Variant!]!
+  "Owner or Manager. Fails with INSUFFICIENT_STOCK if it would take more than is available."
+  adjustStock(input: AdjustStockInput!): Variant!
+}

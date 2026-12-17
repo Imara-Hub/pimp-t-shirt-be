@@ -2,10 +2,13 @@ import { isValidObjectId } from 'mongoose';
 import type { YogaInitialContext } from 'graphql-yoga';
 import { verifyToken } from '../lib/jwt/jwt.ts';
 import { UserModel, type UserDoc } from '../modules/users/model.ts';
+import { createLoaders, type Loaders } from './loaders.ts';
 
 interface AuthContext {
   /** The logged-in, active user; null when there is no valid token. */
   user: UserDoc | null;
+  /** Per-request DataLoaders. */
+  loaders: Loaders;
 }
 
 export type GraphQLContext = YogaInitialContext & AuthContext;
@@ -18,5 +21,8 @@ export async function buildContext({ request }: YogaInitialContext): Promise<Aut
   const token = request.headers.get('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1];
   const owner = token ? verifyToken(token) : null;
   const user = owner && isValidObjectId(owner.id) ? await UserModel.findById(owner.id) : null;
-  return { user: user?.active && user.sessionVersion === owner?.sessionVersion ? user : null };
+  return {
+    user: user?.active && user.sessionVersion === owner?.sessionVersion ? user : null,
+    loaders: createLoaders(),
+  };
 }

@@ -1,12 +1,10 @@
-import { isValidObjectId, type QueryFilter } from 'mongoose';
+import type { QueryFilter } from 'mongoose';
 import { z } from 'zod';
+import { pageArgs, toPage, type Page } from '../../lib/pagination/pagination.ts';
 import { parseInput } from '../../lib/validation/validation.ts';
 import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES } from '../../shared/constants/audit.ts';
+import { objectIdSchema } from '../../shared/schemas/object-id.ts';
 import { AuditLogModel, type AuditLogDoc } from './model.ts';
-
-const MAX_PAGE_SIZE = 200;
-
-const objectIdSchema = z.string().refine(isValidObjectId, 'must be a valid id');
 
 const auditLogQuerySchema = z.object({
   filter: z
@@ -20,16 +18,10 @@ const auditLogQuerySchema = z.object({
     })
     .refine((f) => !f.from || !f.to || f.from < f.to, { message: 'must be before `to`', path: ['from'] })
     .nullish(),
-  first: z.number().int().min(1).max(MAX_PAGE_SIZE),
-  after: objectIdSchema.nullish(),
+  ...pageArgs,
 });
 
-interface AuditLogPage {
-  items: AuditLogDoc[];
-  nextCursor: string | null;
-}
-
-export async function listAuditLog(input: unknown): Promise<AuditLogPage> {
+export async function listAuditLog(input: unknown): Promise<Page<AuditLogDoc>> {
   const { filter, first, after } = parseInput(auditLogQuerySchema, input);
 
   const query: QueryFilter<AuditLogDoc> = {};
@@ -42,9 +34,6 @@ export async function listAuditLog(input: unknown): Promise<AuditLogPage> {
   }
   if (after) query._id = { $lt: after };
 
-  // One extra row tells us whether another page exists.
   const rows = await AuditLogModel.find(query).sort({ _id: -1 }).limit(first + 1).exec();
-  const items = rows.slice(0, first);
-  const last = items.at(-1);
-  return { items, nextCursor: rows.length > first && last ? last.id : null };
+  return toPage(rows, first);
 }

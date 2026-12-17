@@ -16,6 +16,8 @@ const config: CodegenConfig = {
           AuditLogEntry: '../modules/audit/model.ts#AuditLogDoc',
           Product: '../modules/catalogue/model.ts#ProductDoc',
           PrintPrice: '../modules/catalogue/model.ts#PrintPriceDoc',
+          Variant: '../modules/stock/model.ts#VariantDoc',
+          StockMovement: '../modules/stock/model.ts#StockMovementDoc',
         },
       },
     },
