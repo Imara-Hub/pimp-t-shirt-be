@@ -36,9 +36,19 @@ Create a `.env` file at the repo root (it is gitignored, never commit it):
 | `PORT`        | no       | `4000`        |                                                              |
 | `MONGODB_URI` | yes      |               | Replica set, e.g. `mongodb://localhost:27017/pmt?replicaSet=rs0` |
 | `JWT_SECRET`  | yes      |               | At least 32 characters                                       |
+| `CLOUDINARY_CLOUD_NAME` | no |         | With the two below, turns on "Upload design" on new print orders |
+| `CLOUDINARY_API_KEY`    | no |         | Digits, from the Cloudinary dashboard                        |
+| `CLOUDINARY_API_SECRET` | no |         | Stays on the server; only signatures go to the browser       |
 
 ## First Owner
 
 While the shop has no accounts, `setupStatus` returns `needsSetup: true` and the app shows sign-up. The
 `signUpOwner` mutation creates the first Owner and logs them in; it refuses once any account exists. The
 Owner then creates the other staff with `createUser`.
+
+## Limits
+
+- **Logins:** 10 tries a minute per connecting address, on top of locking an account for 15 minutes after 5 wrong
+  PINs. The address is the socket's, never `X-Forwarded-For` (the Next.js rewrite passes on whatever the browser
+  sent), so behind the Next.js app all logins share the one limit. The count lives in memory and resets on restart.
+- **Query depth:** operations nested more than 8 fields deep are refused; introspection is not counted.

@@ -8,6 +8,7 @@ import { hashPin, verifyPin } from '../../lib/pin/pin.ts';
 import { parseInput } from '../../lib/validation/validation.ts';
 import { tzPhoneSchema } from '../../shared/schemas/phone.ts';
 import { pinSchema } from '../../shared/schemas/pin.ts';
+import { RateLimiter } from '../../lib/rate-limit/rate-limit.ts';
 import { UserModel, type UserDoc } from '../users/model.ts';
 import { insertUser, newAccountSchema } from '../users/service.ts';
 import { ShopSetupModel } from './model.ts';
@@ -55,6 +56,15 @@ export async function signUpOwner(input: unknown): Promise<LoginResult> {
     }
     throw error;
   }
+}
+
+/** Login tries per client address per minute, on top of the per-account lock. */
+export const LOGINS_PER_MINUTE = 10;
+const loginLimiter = new RateLimiter(LOGINS_PER_MINUTE, 60_000);
+
+/** Counts a login try from this address; throws once it has had too many this minute. */
+export function limitLoginAttempts(clientAddress: string): void {
+  if (!loginLimiter.take(clientAddress)) throw appError(ErrorCode.RATE_LIMITED, 'Too many attempts, try again in a minute.');
 }
 
 export async function login(input: unknown): Promise<LoginResult> {
