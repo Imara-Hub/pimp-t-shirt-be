@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useTestDb } from '../../../test/db.ts';
 import { createTestUser, type TestUser } from '../../../test/factories.ts';
@@ -93,7 +94,7 @@ describe('collectPrintOrder', () => {
     );
     await as(cashier, /* GraphQL */ `mutation ($id: ID!, $input: AddPrintOrderPaymentInput!) { addPrintOrderPayment(id: $id, input: $input) { id } }`, {
       id: waiting.id,
-      input: { payments: [{ method: 'CASH', amount: 52_000 }] },
+      input: { clientRequestId: randomUUID(), payments: [{ method: 'CASH', amount: 52_000 }] },
     });
     for (const stage of ['PRINTING', 'QUALITY_CHECK', 'READY']) await as(manager, MOVE, { id: waiting.id, input: { stage } });
     expect((await as(cashier, COLLECT, { id: waiting.id })).data?.collectPrintOrder).toMatchObject({ status: 'COLLECTED' });

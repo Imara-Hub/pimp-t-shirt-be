@@ -29,11 +29,15 @@ export type Scalars = {
 };
 
 export type AddPrintOrderPaymentInput = {
+  /** A new id per payment, the same on every retry of it, so a retried request is not paid twice. */
+  clientRequestId: Scalars['String']['input'];
   /** Together at most the balance. */
   payments: Array<PaymentInput>;
 };
 
 export type AdjustStockInput = {
+  /** The on-hand figure the count was made against. If stock moved since, the correction is refused instead of applying a wrong change. */
+  expectedOnHand?: InputMaybe<Scalars['Int']['input']>;
   /** Why, 3 to 200 characters. Kept in the audit log. */
   note: Scalars['String']['input'];
   /** ADJUST: the change, + or −. SPOILAGE: how many shirts were spoiled (positive). */

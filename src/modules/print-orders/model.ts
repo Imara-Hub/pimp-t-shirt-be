@@ -34,6 +34,8 @@ export interface PrintLineRecord {
 
 /** Money taken toward the order, and through whose shift. */
 export interface OrderPaymentRecord extends PaymentRecord {
+  /** The Add payment request that took it, so a retried request is not paid twice; null for deposits. */
+  clientRequestId: string | null;
   shiftId: Types.ObjectId;
   cashierId: Types.ObjectId;
   cashierName: string;
@@ -151,6 +153,7 @@ const paymentFields = {
 const orderPaymentSchema = new Schema<OrderPaymentRecord>(
   {
     ...paymentFields,
+    clientRequestId: { type: String, default: null },
     shiftId: { type: Schema.Types.ObjectId, required: true, ref: 'Shift' },
     cashierId: { type: Schema.Types.ObjectId, required: true, ref: 'User' },
     cashierName: { type: String, required: true },

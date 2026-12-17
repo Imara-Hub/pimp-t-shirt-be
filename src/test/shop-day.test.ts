@@ -75,7 +75,7 @@ describe('a whole shop day', () => {
     // Print orders (2 M + 1 L, front and back, TZS 104,000, half paid up front in cash):
     // A is paid off by M-Pesa, printed and collected; B still owes; C is cancelled and its deposit paid back.
     const collected = await order();
-    await run(cashier, PAY, { id: collected, input: { payments: [{ method: 'MPESA', amount: 52_000, reference: 'QK1' }] } });
+    await run(cashier, PAY, { id: collected, input: { clientRequestId: 'shop-day-pay', payments: [{ method: 'MPESA', amount: 52_000, reference: 'QK1' }] } });
     for (const stage of ['PRINTING', 'QUALITY_CHECK', 'READY']) await run(manager, MOVE, { id: collected, input: { stage } });
     await run(cashier, COLLECT, { id: collected });
     await order();

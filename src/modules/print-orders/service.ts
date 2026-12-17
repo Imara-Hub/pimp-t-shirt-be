@@ -67,7 +67,10 @@ const createPrintOrderSchema = specSchema.extend({
   payments: paymentsSchema,
 });
 
-const addPaymentSchema = z.object({ payments: paymentsSchema.min(1, 'add how the customer paid') });
+const addPaymentSchema = z.object({
+  clientRequestId: clientRequestIdSchema,
+  payments: paymentsSchema.min(1, 'add how the customer paid'),
+});
 
 const collectSchema = z.object({ payments: paymentsSchema.default([]) });
 
@@ -264,11 +267,13 @@ async function takePayments(
   actor: UserDoc,
   payments: readonly PaymentRecord[],
   charge: 'SALE' | 'PAYMENT',
+  clientRequestId: string | null = null,
 ): Promise<OrderPaymentRecord[]> {
   const shift = await chargeOpenShift(session, actor, payments, charge);
   const paidAt = new Date();
   return payments.map((payment) => ({
     ...payment,
+    clientRequestId,
     shiftId: shift._id,
     cashierId: actor._id,
     cashierName: actor.name,
@@ -278,14 +283,22 @@ async function takePayments(
 
 /** Money toward an open order's balance, through the person's open shift. Never more than is left to pay. */
 export async function addPrintOrderPayment(actor: UserDoc, id: string, input: unknown): Promise<PrintOrderDoc> {
-  const { payments } = parseInput(addPaymentSchema, input);
+  const { clientRequestId, payments } = parseInput(addPaymentSchema, input);
   return mongoose.connection.transaction(async (session) => {
     const order = await findOpenOrder(id, session);
+    // A retry of a payment already taken (say the answer was lost on a bad connection) gets the order back unchanged.
+    const earlier = order.payments.find((payment) => payment.clientRequestId === clientRequestId);
+    if (earlier) {
+      if (!earlier.cashierId.equals(actor._id)) {
+        throw fieldError('clientRequestId', 'This request id was already used by someone else.');
+      }
+      return order;
+    }
     const balance = order.total - order.paid;
     const amount = sumAmounts(payments);
     if (balance === 0) throw appError(ErrorCode.BAD_USER_INPUT, `${order.number} is already paid in full.`);
     if (amount > balance) throw fieldError('payments', `Only ${balance} is left to pay, but ${amount} was entered.`);
-    order.payments.push(...(await takePayments(session, actor, payments, 'PAYMENT')));
+    order.payments.push(...(await takePayments(session, actor, payments, 'PAYMENT', clientRequestId)));
     order.paid += amount;
     // Saving the changed order inside the transaction makes a racing payment conflict and retry with the new balance.
     await order.save({ session });

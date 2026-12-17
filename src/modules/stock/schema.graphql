@@ -101,6 +101,8 @@ input AdjustStockInput {
   quantity: Int!
   "Why, 3 to 200 characters. Kept in the audit log."
   note: String!
+  "The on-hand figure the count was made against. If stock moved since, the correction is refused instead of applying a wrong change."
+  expectedOnHand: Int
 }
 
 type Query {

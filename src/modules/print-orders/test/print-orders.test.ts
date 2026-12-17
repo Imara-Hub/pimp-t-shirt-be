@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useTestDb } from '../../../test/db.ts';
 import { createTestUser, type TestStock, type TestUser } from '../../../test/factories.ts';
@@ -223,25 +224,47 @@ describe('addPrintOrderPayment', () => {
     const shiftId = await openTestShift(cashier.token);
     const created = await order(cashier);
 
-    const part = await as(cashier, PAY, { id: created.id, input: { payments: [{ method: 'AIRTEL_MONEY', amount: 20_000 }] } });
+    const part = await as(cashier, PAY, { id: created.id, input: { clientRequestId: randomUUID(), payments: [{ method: 'AIRTEL_MONEY', amount: 20_000 }] } });
     expect(part.data?.addPrintOrderPayment).toMatchObject({ paid: 72_000, balance: 32_000 });
-    const over = await as(cashier, PAY, { id: created.id, input: { payments: [{ method: 'CASH', amount: 32_001 }] } });
+    const over = await as(cashier, PAY, { id: created.id, input: { clientRequestId: randomUUID(), payments: [{ method: 'CASH', amount: 32_001 }] } });
     expect(over.errors?.[0]?.message).toBe('Only 32000 is left to pay, but 32001 was entered.');
-    const rest = await as(cashier, PAY, { id: created.id, input: { payments: [{ method: 'CASH', amount: 32_000 }] } });
+    const rest = await as(cashier, PAY, { id: created.id, input: { clientRequestId: randomUUID(), payments: [{ method: 'CASH', amount: 32_000 }] } });
     expect(rest.data?.addPrintOrderPayment).toMatchObject({ paid: 104_000, balance: 0, customer: { balanceOwed: 0 } });
-    const again = await as(cashier, PAY, { id: created.id, input: { payments: [{ method: 'CASH', amount: 1 }] } });
+    const again = await as(cashier, PAY, { id: created.id, input: { clientRequestId: randomUUID(), payments: [{ method: 'CASH', amount: 1 }] } });
     expect(again.errors?.[0]?.message).toBe('P-000001 is already paid in full.');
 
     const shift = await ShiftModel.findById(shiftId).orFail();
     expect([shift.salesCount, shift.takings.CASH, shift.takings.AIRTEL_MONEY]).toEqual([1, 84_000, 20_000]);
   });
 
+  it('takes a retried payment once, even after it paid the order off, and keeps request ids to their owner', async () => {
+    const shiftId = await openTestShift(cashier.token);
+    await openTestShift(manager.token);
+    const created = await order(cashier);
+    const input = { clientRequestId: 'pay-retry-1', payments: [{ method: 'CASH', amount: 52_000 }] };
+
+    const first = await as(cashier, PAY, { id: created.id, input });
+    const retry = await as(cashier, PAY, { id: created.id, input });
+    expect(first.data?.addPrintOrderPayment).toMatchObject({ paid: 104_000, balance: 0 });
+    expect(retry.errors).toBeUndefined();
+    expect(retry.data?.addPrintOrderPayment).toMatchObject({ paid: 104_000, balance: 0 });
+    expect((await ShiftModel.findById(shiftId).orFail()).takings.CASH).toBe(104_000);
+
+    const borrowed = await as(manager, PAY, { id: created.id, input });
+    expect(borrowed.errors?.[0]?.extensions?.issues).toEqual([
+      { path: 'clientRequestId', message: 'This request id was already used by someone else.' },
+    ]);
+  });
+
   it('never takes more than the balance when two payments race', async () => {
     await openTestShift(cashier.token);
     await openTestShift(manager.token);
     const created = await order(cashier);
-    const input = { payments: [{ method: 'CASH', amount: 52_000 }] };
-    const results = await Promise.all([as(cashier, PAY, { id: created.id, input }), as(manager, PAY, { id: created.id, input })]);
+    const input = () => ({ clientRequestId: randomUUID(), payments: [{ method: 'CASH', amount: 52_000 }] });
+    const results = await Promise.all([
+      as(cashier, PAY, { id: created.id, input: input() }),
+      as(manager, PAY, { id: created.id, input: input() }),
+    ]);
     expect(results.filter((result) => result.errors === undefined)).toHaveLength(1);
     const final = await as(cashier, ORDER, { id: created.id });
     expect(final.data?.printOrder).toMatchObject({ paid: 104_000, balance: 0 });
@@ -258,7 +281,7 @@ describe('cancelPrintOrder', () => {
         { method: 'MPESA', amount: 12_000 },
       ],
     });
-    await as(cashier, PAY, { id: created.id, input: { payments: [{ method: 'CASH', amount: 10_000 }] } });
+    await as(cashier, PAY, { id: created.id, input: { clientRequestId: randomUUID(), payments: [{ method: 'CASH', amount: 10_000 }] } });
 
     const result = await as(manager, CANCEL, { id: created.id, input: { reason: 'Customer changed mind' } });
     expect(result.data?.cancelPrintOrder).toMatchObject({
@@ -282,7 +305,7 @@ describe('cancelPrintOrder', () => {
 
     const twice = await as(manager, CANCEL, { id: created.id, input: { reason: 'Again' } });
     expect(twice.errors?.[0]?.message).toBe('P-000001 is cancelled.');
-    const pay = await as(cashier, PAY, { id: created.id, input: { payments: [{ method: 'CASH', amount: 1 }] } });
+    const pay = await as(cashier, PAY, { id: created.id, input: { clientRequestId: randomUUID(), payments: [{ method: 'CASH', amount: 1 }] } });
     expect(pay.errors?.[0]?.message).toBe('P-000001 is cancelled.');
   });
 
@@ -332,7 +355,7 @@ describe('permissions', () => {
         },
       },
     },
-    { permission: 'addPrintOrderPayment', query: PAY, variables: { id: someId, input: { payments: [] } } },
+    { permission: 'addPrintOrderPayment', query: PAY, variables: { id: someId, input: { clientRequestId: 'perm-check', payments: [] } } },
     { permission: 'cancelPrintOrder', query: CANCEL, variables: { id: someId, input: { reason: 'Not needed' } } },
     { permission: 'printOrders', query: ORDERS },
     { permission: 'printOrder', query: ORDER, variables: { id: someId } },

@@ -130,6 +130,7 @@ const adjustStockSchema = z
       .max(MAX_STOCK_QUANTITY, `must be at most ${MAX_STOCK_QUANTITY}`)
       .refine((quantity) => quantity !== 0, 'cannot be 0'),
     note: noteSchema.min(3, 'say why, in at least 3 characters'),
+    expectedOnHand: z.number().int().min(0).nullish(),
   })
   .refine((input) => input.reason !== 'SPOILAGE' || input.quantity > 0, {
     path: ['quantity'],
@@ -190,10 +191,18 @@ export async function receiveStock(actor: UserDoc, input: unknown): Promise<Vari
 
 /** A count correction (ADJUST, up or down) or spoiled shirts written off (SPOILAGE). A note is required. */
 export async function adjustStock(actor: UserDoc, input: unknown): Promise<VariantDoc> {
-  const { variantId, reason, quantity, note } = parseInput(adjustStockSchema, input);
+  const { variantId, reason, quantity, note, expectedOnHand } = parseInput(adjustStockSchema, input);
 
   return mongoose.connection.transaction(async (session) => {
     const before = await findByIdOrThrow(VariantModel, variantId, STOCK_ITEM, session);
+    // A count is worked out from the figure on screen; if a sale or delivery changed it meanwhile, the change sent
+    // would be wrong. Read and write share the transaction, so a sale landing in between makes this retry and fail here.
+    if (expectedOnHand != null && before.onHand !== expectedOnHand) {
+      throw appError(
+        ErrorCode.BAD_USER_INPUT,
+        `${before.sku} changed to ${before.onHand} on hand while you were counting. Check the shelf against the new figure and save again.`,
+      );
+    }
     const after = await applyStockMovement(session, { variantId, reason, quantity, actor, note });
     await recordAudit(
       {

@@ -52,3 +52,29 @@ Owner then creates the other staff with `createUser`.
   PINs. The address is the socket's, never `X-Forwarded-For` (the Next.js rewrite passes on whatever the browser
   sent), so behind the Next.js app all logins share the one limit. The count lives in memory and resets on restart.
 - **Query depth:** operations nested more than 8 fields deep are refused; introspection is not counted.
+
+## Deploying
+
+1. **MongoDB as a replica set.** Sales, payments and stock changes run in transactions, which need one (a
+   single-node replica set is fine). The server warns at start-up if it is not one.
+2. **Backend:** set `NODE_ENV=production` in its `.env`, with a fresh `JWT_SECRET` (at least 32 random
+   characters) and the production `MONGODB_URI`, then `yarn install` and `yarn start`. In production GraphiQL is
+   off and unexpected errors reach the app only as "Something went wrong", with no internal details. Leaving
+   `NODE_ENV` out means development: GraphiQL open to anyone who can reach the server, and error details shown.
+3. **Frontend (pimp-fr):** `API_URL` is read when the app is **built**, so build it with the backend's address,
+   e.g. `API_URL=http://127.0.0.1:4000 yarn build`, then `yarn start`. The browser only talks to the Next.js app,
+   which passes `/graphql` on to the backend, so the backend port need not be open to the outside.
+4. **HTTPS** in front of the Next.js app (e.g. Caddy or nginx), since PINs and tokens cross the network.
+5. **Backups** of the MongoDB database: it holds every sale, payment and stock change.
+
+## Owner forgot their PIN
+
+Only an Owner can reset PINs in the app, so an Owner who forgets theirs (and has no second Owner to do it) resets
+it on the server:
+
+```sh
+yarn reset-pin 0754000000
+```
+
+It prints a new random 6-digit PIN, unlocks the account and logs it out everywhere, and writes the change to the
+audit log. Log in with it, then choose your own PIN on the Staff page.
