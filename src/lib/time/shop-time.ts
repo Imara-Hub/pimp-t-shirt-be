@@ -4,7 +4,22 @@ const SHOP_OFFSET = '+03:00';
 
 /** Midnight at the start of the 1st of the current month, shop time. */
 export function startOfShopMonth(now = new Date()): Date {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: SHOP_TIME_ZONE, year: 'numeric', month: '2-digit' }).formatToParts(now);
-  const part = (type: string) => parts.find((p) => p.type === type)?.value;
-  return new Date(`${part('year')}-${part('month')}-01T00:00:00${SHOP_OFFSET}`);
+  return shopDayStart(`${shopDate(now).slice(0, 8)}01`);
+}
+
+/** The shop's calendar day of a moment, as YYYY-MM-DD. */
+export function shopDate(moment: Date): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: SHOP_TIME_ZONE }).format(moment);
+}
+
+/** Midnight at the start of a shop day given as YYYY-MM-DD. */
+export function shopDayStart(date: string): Date {
+  return new Date(`${date}T00:00:00${SHOP_OFFSET}`);
+}
+
+/** The next calendar day after a YYYY-MM-DD date. */
+export function nextDate(date: string): string {
+  const next = new Date(`${date}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  return next.toISOString().slice(0, 10);
 }

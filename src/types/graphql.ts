@@ -1,5 +1,6 @@
 import type { GraphQLResolveInfo, GraphQLScalarType, GraphQLScalarTypeConfig } from 'graphql';
 import type { UserDoc } from '../modules/users/model.ts';
+import type { ReportData } from '../modules/reports/service.ts';
 import type { SalesTotals } from '../modules/sales/service.ts';
 import type { AuditLogDoc } from '../modules/audit/model.ts';
 import type { ProductDoc, PrintPriceDoc } from '../modules/catalogue/model.ts';
@@ -754,6 +755,8 @@ export type Query = {
   /** Products by name, active only unless includeInactive. `search` matches the name or code. */
   products: Array<Product>;
   quotePrintOrder: PrintOrderQuote;
+  /** Owner and Manager. */
+  report: Report;
   /** Owner and Manager: any sale. Cashier: their own. */
   sale: Sale;
   /** Newest first. Owner and Manager see every sale; a Cashier sees their own. */
@@ -833,6 +836,11 @@ export type QueryQuotePrintOrderArgs = {
 };
 
 
+export type QueryReportArgs = {
+  input: ReportInput;
+};
+
+
 export type QuerySaleArgs = {
   id: Scalars['ID']['input'];
 };
@@ -881,6 +889,58 @@ export type ReceiveStockInput = {
 export type RefundSaleInput = {
   /** Why, 3 to 200 characters. */
   reason: Scalars['String']['input'];
+};
+
+export type Report = {
+  __typename?: 'Report';
+  /** Net money by payment method; methods not used are left out. */
+  byMethod: Array<PaymentTotal>;
+  /** Counted less expected cash over those shifts: negative is short. */
+  cashDifference: Scalars['Money']['output'];
+  days: Array<ReportDay>;
+  from: Scalars['String']['output'];
+  margin: ReportMargin;
+  money: ReportMoney;
+  /** Shifts closed in the range, oldest first. */
+  shifts: Array<Shift>;
+  stock: StockSummary;
+  to: Scalars['String']['output'];
+  unpaid: UnpaidBalances;
+};
+
+export type ReportDay = {
+  __typename?: 'ReportDay';
+  date: Scalars['String']['output'];
+  printNet: Scalars['Money']['output'];
+  salesCount: Scalars['Int']['output'];
+  tillNet: Scalars['Money']['output'];
+  total: Scalars['Money']['output'];
+};
+
+/** Shop days, YYYY-MM-DD, both included; at most 92 days. */
+export type ReportInput = {
+  from: Scalars['String']['input'];
+  to: Scalars['String']['input'];
+};
+
+/** Goods handed over in the range (till sales not refunded, print orders collected) at the price and cost recorded then. */
+export type ReportMargin = {
+  __typename?: 'ReportMargin';
+  cost: Scalars['Money']['output'];
+  profit: Scalars['Money']['output'];
+  revenue: Scalars['Money']['output'];
+};
+
+/** Money that came in and went back out in the range: till sales, print-order payments, and refunds of both. */
+export type ReportMoney = {
+  __typename?: 'ReportMoney';
+  printPayments: Scalars['Money']['output'];
+  printRefunds: Scalars['Money']['output'];
+  salesCount: Scalars['Int']['output'];
+  tillRefunds: Scalars['Money']['output'];
+  tillSales: Scalars['Money']['output'];
+  /** Everything in, less everything paid back. */
+  total: Scalars['Money']['output'];
 };
 
 export type Role =
@@ -1101,6 +1161,28 @@ export type StockReason =
   /** Damaged shirts written off. */
   | 'SPOILAGE';
 
+/** Shirts of active products, now. */
+export type StockSummary = {
+  __typename?: 'StockSummary';
+  available: Scalars['Int']['output'];
+  costValue: Scalars['Money']['output'];
+  /** Sizes at or below their low-stock level, but not out. */
+  lowCount: Scalars['Int']['output'];
+  onHand: Scalars['Int']['output'];
+  outCount: Scalars['Int']['output'];
+  priceValue: Scalars['Money']['output'];
+  reserved: Scalars['Int']['output'];
+};
+
+/** Open print orders that still owe money, now. */
+export type UnpaidBalances = {
+  __typename?: 'UnpaidBalances';
+  count: Scalars['Int']['output'];
+  /** The 50 due soonest. */
+  orders: Array<PrintOrder>;
+  total: Scalars['Money']['output'];
+};
+
 /** Only the fields you send are changed. An empty note clears it. */
 export type UpdateCustomerInput = {
   name?: InputMaybe<Scalars['String']['input']>;
@@ -1304,6 +1386,11 @@ export type ResolversTypes = {
   Query: ResolverTypeWrapper<Record<PropertyKey, never>>;
   ReceiveStockInput: ReceiveStockInput;
   RefundSaleInput: RefundSaleInput;
+  Report: ResolverTypeWrapper<ReportData>;
+  ReportDay: ResolverTypeWrapper<ReportDay>;
+  ReportInput: ReportInput;
+  ReportMargin: ResolverTypeWrapper<ReportMargin>;
+  ReportMoney: ResolverTypeWrapper<ReportMoney>;
   Role: Role;
   Sale: ResolverTypeWrapper<SaleDoc>;
   SaleFilter: SaleFilter;
@@ -1328,7 +1415,9 @@ export type ResolversTypes = {
   StockMovementFilter: StockMovementFilter;
   StockMovementPage: ResolverTypeWrapper<Omit<StockMovementPage, 'items'> & { items: Array<ResolversTypes['StockMovement']> }>;
   StockReason: StockReason;
+  StockSummary: ResolverTypeWrapper<StockSummary>;
   String: ResolverTypeWrapper<Scalars['String']['output']>;
+  UnpaidBalances: ResolverTypeWrapper<Omit<UnpaidBalances, 'orders'> & { orders: Array<ResolversTypes['PrintOrder']> }>;
   UpdateCustomerInput: UpdateCustomerInput;
   UpdatePricingSettingsInput: UpdatePricingSettingsInput;
   UpdateProductInput: UpdateProductInput;
@@ -1393,6 +1482,11 @@ export type ResolversParentTypes = {
   Query: Record<PropertyKey, never>;
   ReceiveStockInput: ReceiveStockInput;
   RefundSaleInput: RefundSaleInput;
+  Report: ReportData;
+  ReportDay: ReportDay;
+  ReportInput: ReportInput;
+  ReportMargin: ReportMargin;
+  ReportMoney: ReportMoney;
   Sale: SaleDoc;
   SaleFilter: SaleFilter;
   SaleLine: SaleLineRecord;
@@ -1411,7 +1505,9 @@ export type ResolversParentTypes = {
   StockMovement: StockMovementDoc;
   StockMovementFilter: StockMovementFilter;
   StockMovementPage: Omit<StockMovementPage, 'items'> & { items: Array<ResolversParentTypes['StockMovement']> };
+  StockSummary: StockSummary;
   String: Scalars['String']['output'];
+  UnpaidBalances: Omit<UnpaidBalances, 'orders'> & { orders: Array<ResolversParentTypes['PrintOrder']> };
   UpdateCustomerInput: UpdateCustomerInput;
   UpdatePricingSettingsInput: UpdatePricingSettingsInput;
   UpdateProductInput: UpdateProductInput;
@@ -1678,6 +1774,7 @@ export type QueryResolvers<ContextType = GraphQLContext, ParentType extends Reso
   product?: Resolver<ResolversTypes['Product'], ParentType, ContextType, RequireFields<QueryProductArgs, 'id'>>;
   products?: Resolver<Array<ResolversTypes['Product']>, ParentType, ContextType, RequireFields<QueryProductsArgs, 'includeInactive'>>;
   quotePrintOrder?: Resolver<ResolversTypes['PrintOrderQuote'], ParentType, ContextType, RequireFields<QueryQuotePrintOrderArgs, 'input'>>;
+  report?: Resolver<ResolversTypes['Report'], ParentType, ContextType, RequireFields<QueryReportArgs, 'input'>>;
   sale?: Resolver<ResolversTypes['Sale'], ParentType, ContextType, RequireFields<QuerySaleArgs, 'id'>>;
   sales?: Resolver<ResolversTypes['SalePage'], ParentType, ContextType, RequireFields<QuerySalesArgs, 'first'>>;
   setupStatus?: Resolver<ResolversTypes['SetupStatus'], ParentType, ContextType>;
@@ -1687,6 +1784,42 @@ export type QueryResolvers<ContextType = GraphQLContext, ParentType extends Reso
   stockMovements?: Resolver<ResolversTypes['StockMovementPage'], ParentType, ContextType, RequireFields<QueryStockMovementsArgs, 'first'>>;
   uploadsEnabled?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   users?: Resolver<Array<ResolversTypes['User']>, ParentType, ContextType>;
+};
+
+export type ReportResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['Report'] = ResolversParentTypes['Report']> = {
+  byMethod?: Resolver<Array<ResolversTypes['PaymentTotal']>, ParentType, ContextType>;
+  cashDifference?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+  days?: Resolver<Array<ResolversTypes['ReportDay']>, ParentType, ContextType>;
+  from?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  margin?: Resolver<ResolversTypes['ReportMargin'], ParentType, ContextType>;
+  money?: Resolver<ResolversTypes['ReportMoney'], ParentType, ContextType>;
+  shifts?: Resolver<Array<ResolversTypes['Shift']>, ParentType, ContextType>;
+  stock?: Resolver<ResolversTypes['StockSummary'], ParentType, ContextType>;
+  to?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  unpaid?: Resolver<ResolversTypes['UnpaidBalances'], ParentType, ContextType>;
+};
+
+export type ReportDayResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['ReportDay'] = ResolversParentTypes['ReportDay']> = {
+  date?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  printNet?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+  salesCount?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  tillNet?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+  total?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+};
+
+export type ReportMarginResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['ReportMargin'] = ResolversParentTypes['ReportMargin']> = {
+  cost?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+  profit?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+  revenue?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+};
+
+export type ReportMoneyResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['ReportMoney'] = ResolversParentTypes['ReportMoney']> = {
+  printPayments?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+  printRefunds?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+  salesCount?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  tillRefunds?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+  tillSales?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+  total?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
 };
 
 export type SaleResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['Sale'] = ResolversParentTypes['Sale']> = {
@@ -1783,6 +1916,22 @@ export type StockMovementPageResolvers<ContextType = GraphQLContext, ParentType 
   nextCursor?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
 };
 
+export type StockSummaryResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['StockSummary'] = ResolversParentTypes['StockSummary']> = {
+  available?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  costValue?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+  lowCount?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  onHand?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  outCount?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  priceValue?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+  reserved?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+};
+
+export type UnpaidBalancesResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['UnpaidBalances'] = ResolversParentTypes['UnpaidBalances']> = {
+  count?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  orders?: Resolver<Array<ResolversTypes['PrintOrder']>, ParentType, ContextType>;
+  total?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+};
+
 export type UserResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['User'] = ResolversParentTypes['User']> = {
   active?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   createdAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
@@ -1835,6 +1984,10 @@ export type Resolvers<ContextType = GraphQLContext> = {
   PrintStageEvent?: PrintStageEventResolvers<ContextType>;
   Product?: ProductResolvers<ContextType>;
   Query?: QueryResolvers<ContextType>;
+  Report?: ReportResolvers<ContextType>;
+  ReportDay?: ReportDayResolvers<ContextType>;
+  ReportMargin?: ReportMarginResolvers<ContextType>;
+  ReportMoney?: ReportMoneyResolvers<ContextType>;
   Sale?: SaleResolvers<ContextType>;
   SaleLine?: SaleLineResolvers<ContextType>;
   SalePage?: SalePageResolvers<ContextType>;
@@ -1846,6 +1999,8 @@ export type Resolvers<ContextType = GraphQLContext> = {
   StaffSales?: StaffSalesResolvers<ContextType>;
   StockMovement?: StockMovementResolvers<ContextType>;
   StockMovementPage?: StockMovementPageResolvers<ContextType>;
+  StockSummary?: StockSummaryResolvers<ContextType>;
+  UnpaidBalances?: UnpaidBalancesResolvers<ContextType>;
   User?: UserResolvers<ContextType>;
   Variant?: VariantResolvers<ContextType>;
 };

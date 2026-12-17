@@ -64,6 +64,8 @@ export const PERMISSIONS = {
   collectPrintOrder: TAKES_PAYMENT,
   /** Design uploads happen while taking a print order. */
   signUpload: TAKES_PAYMENT,
+  /** Takings, margin, stock value and cash-ups. */
+  report: MANAGERS,
   cancelPrintOrder: MANAGERS,
   /** Taking less than the usual 50% deposit up front. */
   lowerDeposit: MANAGERS,

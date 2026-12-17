@@ -1,0 +1,72 @@
+"Shop days, YYYY-MM-DD, both included; at most 92 days."
+input ReportInput {
+  from: String!
+  to: String!
+}
+
+"Money that came in and went back out in the range: till sales, print-order payments, and refunds of both."
+type ReportMoney {
+  salesCount: Int!
+  tillSales: Money!
+  tillRefunds: Money!
+  printPayments: Money!
+  printRefunds: Money!
+  "Everything in, less everything paid back."
+  total: Money!
+}
+
+type ReportDay {
+  date: String!
+  salesCount: Int!
+  tillNet: Money!
+  printNet: Money!
+  total: Money!
+}
+
+"Goods handed over in the range (till sales not refunded, print orders collected) at the price and cost recorded then."
+type ReportMargin {
+  revenue: Money!
+  cost: Money!
+  profit: Money!
+}
+
+"Open print orders that still owe money, now."
+type UnpaidBalances {
+  count: Int!
+  total: Money!
+  "The 50 due soonest."
+  orders: [PrintOrder!]!
+}
+
+"Shirts of active products, now."
+type StockSummary {
+  onHand: Int!
+  reserved: Int!
+  available: Int!
+  "Sizes at or below their low-stock level, but not out."
+  lowCount: Int!
+  outCount: Int!
+  costValue: Money!
+  priceValue: Money!
+}
+
+type Report {
+  from: String!
+  to: String!
+  money: ReportMoney!
+  days: [ReportDay!]!
+  "Net money by payment method; methods not used are left out."
+  byMethod: [PaymentTotal!]!
+  margin: ReportMargin!
+  unpaid: UnpaidBalances!
+  stock: StockSummary!
+  "Shifts closed in the range, oldest first."
+  shifts: [Shift!]!
+  "Counted less expected cash over those shifts: negative is short."
+  cashDifference: Money!
+}
+
+extend type Query {
+  "Owner and Manager."
+  report(input: ReportInput!): Report!
+}

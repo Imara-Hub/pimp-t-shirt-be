@@ -1,6 +1,6 @@
 import { hasPermission, requirePermission } from '../../graphql/guards.ts';
 import type { Resolvers } from '../../types/graphql.ts';
-import { closeShift, expectedCash, findOpenShift, getShift, listShifts, openShift, takingsList } from './service.ts';
+import { cashDifference, closeShift, expectedCash, findOpenShift, getShift, listShifts, openShift, takingsList } from './service.ts';
 
 export const shiftsResolvers: Resolvers = {
   Query: {
@@ -17,6 +17,6 @@ export const shiftsResolvers: Resolvers = {
     openedAt: (shift) => shift.createdAt,
     takings: (shift) => takingsList(shift),
     expectedCash: (shift) => expectedCash(shift),
-    cashDifference: (shift) => (shift.countedCash === null ? null : shift.countedCash - expectedCash(shift)),
+    cashDifference: (shift) => cashDifference(shift),
   },
 };

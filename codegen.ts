@@ -13,6 +13,7 @@ const config: CodegenConfig = {
         scalars: { DateTime: 'Date', Money: 'number' },
         mappers: {
           User: '../modules/users/model.ts#UserDoc',
+          Report: '../modules/reports/service.ts#ReportData',
           StaffSales: '../modules/sales/service.ts#SalesTotals',
           AuditLogEntry: '../modules/audit/model.ts#AuditLogDoc',
           Product: '../modules/catalogue/model.ts#ProductDoc',

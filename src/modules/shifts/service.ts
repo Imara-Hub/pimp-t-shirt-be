@@ -64,6 +64,11 @@ export function expectedCash(shift: ShiftDoc): number {
   return shift.expectedCash ?? shift.openingFloat + shift.takings.CASH;
 }
 
+/** Counted less expected cash once the shift is closed (negative is short); null while it is open. */
+export function cashDifference(shift: ShiftDoc): number | null {
+  return shift.countedCash === null ? null : shift.countedCash - expectedCash(shift);
+}
+
 /** Newest first. Without `seeAll` only the person's own shifts. */
 export async function listShifts(actor: UserDoc, input: unknown, seeAll: boolean): Promise<Page<ShiftDoc>> {
   const { filter, first, after } = parseInput(listShiftsSchema, input);
