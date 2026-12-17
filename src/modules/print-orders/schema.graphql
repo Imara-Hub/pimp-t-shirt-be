@@ -6,6 +6,7 @@ enum PrintPosition {
 
 enum PrintOrderStatus {
   OPEN
+  COLLECTED
   CANCELLED
 }
 
@@ -137,6 +138,12 @@ type PrintOrder {
   stage: PrintStage!
   "Past the due date and not ready yet."
   overdue: Boolean!
+  "When the job last became ready."
+  readyAt: DateTime
+  "Ready for more than 14 days and not picked up."
+  uncollected: Boolean!
+  "Set once handed over."
+  collected: PrintOrderCollection
   "Set once cancelled."
   cancellation: PrintOrderCancellation
   createdByName: String!
@@ -211,8 +218,21 @@ input PrintOrderFilter {
   customerId: ID
   "Only orders with a balance left."
   unpaidOnly: Boolean
+  stage: PrintStage
+  "Only open orders ready for more than 14 days."
+  uncollectedOnly: Boolean
   from: DateTime
   to: DateTime
+}
+
+type PrintOrderCollection {
+  actorName: String!
+  at: DateTime!
+}
+
+input CollectPrintOrderInput {
+  "The balance, if any is left; leave empty when it is paid."
+  payments: [PaymentInput!]
 }
 
 input MovePrintJobInput {
@@ -256,6 +276,8 @@ type Mutation {
   addPrintOrderPayment(id: ID!, input: AddPrintOrderPaymentInput!): PrintOrder!
   "Owner and Manager, while the job is still WAITING. Frees the shirts and pays everything back out of your open shift."
   cancelPrintOrder(id: ID!, input: CancelPrintOrderInput!): PrintOrder!
+  "Hands a READY order over. Whatever is left to pay must be paid here or before; the shirts leave the shelf as sold."
+  collectPrintOrder(id: ID!, input: CollectPrintOrderInput): PrintOrder!
   movePrintJob(id: ID!, input: MovePrintJobInput!): PrintJob!
   "While printing or in the quality check. INSUFFICIENT_STOCK when there is no spare shirt to replace them."
   logSpoilage(id: ID!, input: LogSpoilageInput!): PrintJob!

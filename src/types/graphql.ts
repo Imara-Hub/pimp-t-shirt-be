@@ -136,6 +136,11 @@ export type CloseShiftInput = {
   note?: InputMaybe<Scalars['String']['input']>;
 };
 
+export type CollectPrintOrderInput = {
+  /** The balance, if any is left; leave empty when it is paid. */
+  payments?: InputMaybe<Array<PaymentInput>>;
+};
+
 export type CreateCustomerInput = {
   name: Scalars['String']['input'];
   /** At most 200 characters. */
@@ -266,6 +271,8 @@ export type Mutation = {
   cancelPrintOrder: PrintOrder;
   /** Ends a shift with the counted cash. Your own; Owner and Manager can close anyone's forgotten shift. */
   closeShift: Shift;
+  /** Hands a READY order over. Whatever is left to pay must be paid here or before; the shirts leave the shelf as sold. */
+  collectPrintOrder: PrintOrder;
   /** Owner, Manager and Cashier. A phone already on file is refused with the customer it belongs to. */
   createCustomer: Customer;
   /** Reserves the shirts (INSUFFICIENT_STOCK if short). Payments go through your open shift (NO_OPEN_SHIFT otherwise). */
@@ -324,6 +331,12 @@ export type MutationCancelPrintOrderArgs = {
 export type MutationCloseShiftArgs = {
   id: Scalars['ID']['input'];
   input: CloseShiftInput;
+};
+
+
+export type MutationCollectPrintOrderArgs = {
+  id: Scalars['ID']['input'];
+  input?: InputMaybe<CollectPrintOrderInput>;
 };
 
 
@@ -516,6 +529,8 @@ export type PrintOrder = {
   balance: Scalars['Money']['output'];
   /** Set once cancelled. */
   cancellation?: Maybe<PrintOrderCancellation>;
+  /** Set once handed over. */
+  collected?: Maybe<PrintOrderCollection>;
   colour: Scalars['String']['output'];
   createdAt: Scalars['DateTime']['output'];
   createdByName: Scalars['String']['output'];
@@ -536,12 +551,16 @@ export type PrintOrder = {
   payments: Array<OrderPayment>;
   placements: Array<PrintPlacement>;
   productName: Scalars['String']['output'];
+  /** When the job last became ready. */
+  readyAt?: Maybe<Scalars['DateTime']['output']>;
   rush: Scalars['Boolean']['output'];
   /** Number of shirts. */
   shirtCount: Scalars['Int']['output'];
   stage: PrintStage;
   status: PrintOrderStatus;
   total: Scalars['Money']['output'];
+  /** Ready for more than 14 days and not picked up. */
+  uncollected: Scalars['Boolean']['output'];
 };
 
 export type PrintOrderCancellation = {
@@ -553,11 +572,20 @@ export type PrintOrderCancellation = {
   refunds: Array<Payment>;
 };
 
+export type PrintOrderCollection = {
+  __typename?: 'PrintOrderCollection';
+  actorName: Scalars['String']['output'];
+  at: Scalars['DateTime']['output'];
+};
+
 export type PrintOrderFilter = {
   customerId?: InputMaybe<Scalars['ID']['input']>;
   from?: InputMaybe<Scalars['DateTime']['input']>;
+  stage?: InputMaybe<PrintStage>;
   status?: InputMaybe<PrintOrderStatus>;
   to?: InputMaybe<Scalars['DateTime']['input']>;
+  /** Only open orders ready for more than 14 days. */
+  uncollectedOnly?: InputMaybe<Scalars['Boolean']['input']>;
   /** Only orders with a balance left. */
   unpaidOnly?: InputMaybe<Scalars['Boolean']['input']>;
 };
@@ -606,6 +634,7 @@ export type PrintOrderQuoteInput = {
 
 export type PrintOrderStatus =
   | 'CANCELLED'
+  | 'COLLECTED'
   | 'OPEN';
 
 export type PrintPlacement = {
@@ -1206,6 +1235,7 @@ export type ResolversTypes = {
   Boolean: ResolverTypeWrapper<Scalars['Boolean']['output']>;
   CancelPrintOrderInput: CancelPrintOrderInput;
   CloseShiftInput: CloseShiftInput;
+  CollectPrintOrderInput: CollectPrintOrderInput;
   CreateCustomerInput: CreateCustomerInput;
   CreatePrintOrderInput: CreatePrintOrderInput;
   CreateProductInput: CreateProductInput;
@@ -1236,6 +1266,7 @@ export type ResolversTypes = {
   PrintLineKind: PrintLineKind;
   PrintOrder: ResolverTypeWrapper<PrintOrderDoc>;
   PrintOrderCancellation: ResolverTypeWrapper<PrintOrderCancellation>;
+  PrintOrderCollection: ResolverTypeWrapper<PrintOrderCollection>;
   PrintOrderFilter: PrintOrderFilter;
   PrintOrderLine: ResolverTypeWrapper<PrintLineRecord>;
   PrintOrderPage: ResolverTypeWrapper<Omit<PrintOrderPage, 'items'> & { items: Array<ResolversTypes['PrintOrder']> }>;
@@ -1300,6 +1331,7 @@ export type ResolversParentTypes = {
   Boolean: Scalars['Boolean']['output'];
   CancelPrintOrderInput: CancelPrintOrderInput;
   CloseShiftInput: CloseShiftInput;
+  CollectPrintOrderInput: CollectPrintOrderInput;
   CreateCustomerInput: CreateCustomerInput;
   CreatePrintOrderInput: CreatePrintOrderInput;
   CreateProductInput: CreateProductInput;
@@ -1327,6 +1359,7 @@ export type ResolversParentTypes = {
   PrintJobFilter: PrintJobFilter;
   PrintOrder: PrintOrderDoc;
   PrintOrderCancellation: PrintOrderCancellation;
+  PrintOrderCollection: PrintOrderCollection;
   PrintOrderFilter: PrintOrderFilter;
   PrintOrderLine: PrintLineRecord;
   PrintOrderPage: Omit<PrintOrderPage, 'items'> & { items: Array<ResolversParentTypes['PrintOrder']> };
@@ -1442,6 +1475,7 @@ export type MutationResolvers<ContextType = GraphQLContext, ParentType extends R
   adjustStock?: Resolver<ResolversTypes['Variant'], ParentType, ContextType, RequireFields<MutationAdjustStockArgs, 'input'>>;
   cancelPrintOrder?: Resolver<ResolversTypes['PrintOrder'], ParentType, ContextType, RequireFields<MutationCancelPrintOrderArgs, 'id' | 'input'>>;
   closeShift?: Resolver<ResolversTypes['Shift'], ParentType, ContextType, RequireFields<MutationCloseShiftArgs, 'id' | 'input'>>;
+  collectPrintOrder?: Resolver<ResolversTypes['PrintOrder'], ParentType, ContextType, RequireFields<MutationCollectPrintOrderArgs, 'id'>>;
   createCustomer?: Resolver<ResolversTypes['Customer'], ParentType, ContextType, RequireFields<MutationCreateCustomerArgs, 'input'>>;
   createPrintOrder?: Resolver<ResolversTypes['PrintOrder'], ParentType, ContextType, RequireFields<MutationCreatePrintOrderArgs, 'input'>>;
   createProduct?: Resolver<ResolversTypes['Product'], ParentType, ContextType, RequireFields<MutationCreateProductArgs, 'input'>>;
@@ -1508,6 +1542,7 @@ export type PrintJobResolvers<ContextType = GraphQLContext, ParentType extends R
 export type PrintOrderResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['PrintOrder'] = ResolversParentTypes['PrintOrder']> = {
   balance?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
   cancellation?: Resolver<Maybe<ResolversTypes['PrintOrderCancellation']>, ParentType, ContextType>;
+  collected?: Resolver<Maybe<ResolversTypes['PrintOrderCollection']>, ParentType, ContextType>;
   colour?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   createdAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
   createdByName?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
@@ -1525,11 +1560,13 @@ export type PrintOrderResolvers<ContextType = GraphQLContext, ParentType extends
   payments?: Resolver<Array<ResolversTypes['OrderPayment']>, ParentType, ContextType>;
   placements?: Resolver<Array<ResolversTypes['PrintPlacement']>, ParentType, ContextType>;
   productName?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  readyAt?: Resolver<Maybe<ResolversTypes['DateTime']>, ParentType, ContextType>;
   rush?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   shirtCount?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
   stage?: Resolver<ResolversTypes['PrintStage'], ParentType, ContextType>;
   status?: Resolver<ResolversTypes['PrintOrderStatus'], ParentType, ContextType>;
   total?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+  uncollected?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
 };
 
 export type PrintOrderCancellationResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['PrintOrderCancellation'] = ResolversParentTypes['PrintOrderCancellation']> = {
@@ -1537,6 +1574,11 @@ export type PrintOrderCancellationResolvers<ContextType = GraphQLContext, Parent
   cancelledAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
   reason?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   refunds?: Resolver<Array<ResolversTypes['Payment']>, ParentType, ContextType>;
+};
+
+export type PrintOrderCollectionResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['PrintOrderCollection'] = ResolversParentTypes['PrintOrderCollection']> = {
+  actorName?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  at?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
 };
 
 export type PrintOrderLineResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['PrintOrderLine'] = ResolversParentTypes['PrintOrderLine']> = {
@@ -1752,6 +1794,7 @@ export type Resolvers<ContextType = GraphQLContext> = {
   PrintJob?: PrintJobResolvers<ContextType>;
   PrintOrder?: PrintOrderResolvers<ContextType>;
   PrintOrderCancellation?: PrintOrderCancellationResolvers<ContextType>;
+  PrintOrderCollection?: PrintOrderCollectionResolvers<ContextType>;
   PrintOrderLine?: PrintOrderLineResolvers<ContextType>;
   PrintOrderPage?: PrintOrderPageResolvers<ContextType>;
   PrintOrderQuote?: PrintOrderQuoteResolvers<ContextType>;

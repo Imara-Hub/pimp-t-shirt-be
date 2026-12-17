@@ -3,13 +3,15 @@ import type { Loaders } from '../../graphql/loaders.ts';
 import type { Resolvers } from '../../types/graphql.ts';
 import {
   addPrintOrderPayment,
+  collectPrintOrder,
   cancelPrintOrder,
   createPrintOrder,
   getPrintOrder,
   listPrintOrders,
   quotePrintOrder,
 } from './service.ts';
-import { getPrintJob, isOverdue, listPrintJobs, logSpoilage, movePrintJob } from './production.ts';
+import { isOverdue, isUncollected } from './flags.ts';
+import { getPrintJob, listPrintJobs, logSpoilage, movePrintJob } from './production.ts';
 import type { PrintOrderDoc } from './model.ts';
 
 /** Fields a print order and its print job both show. */
@@ -49,6 +51,8 @@ export const printOrdersResolvers: Resolvers = {
       addPrintOrderPayment(requirePermission(ctx, 'addPrintOrderPayment'), id, input),
     cancelPrintOrder: (_parent, { id, input }, ctx) =>
       cancelPrintOrder(requirePermission(ctx, 'cancelPrintOrder'), id, input),
+    collectPrintOrder: (_parent, { id, input }, ctx) =>
+      collectPrintOrder(requirePermission(ctx, 'collectPrintOrder'), id, input ?? {}),
     movePrintJob: (_parent, { id, input }, ctx) => movePrintJob(requirePermission(ctx, 'movePrintJob'), id, input),
     logSpoilage: (_parent, { id, input }, ctx) => logSpoilage(requirePermission(ctx, 'logSpoilage'), id, input),
   },
@@ -56,6 +60,7 @@ export const printOrdersResolvers: Resolvers = {
     ...PRODUCTION_FIELDS,
     customer: (order, _args, ctx) => customerOf(order, ctx.loaders),
     balance: (order) => order.total - order.paid,
+    uncollected: (order) => isUncollected(order),
   },
   PrintJob: {
     customerName: async (order, _args, ctx) => (await customerOf(order, ctx.loaders)).name,

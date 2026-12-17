@@ -11,6 +11,7 @@ import { quantitySchema } from '../../shared/schemas/quantity.ts';
 import { applyStockMovement } from '../stock/service.ts';
 import type { UserDoc } from '../users/model.ts';
 import { PrintOrderModel, type PrintOrderDoc } from './model.ts';
+import { isOverdue } from './flags.ts';
 import { actorStamp, findOpenOrder, stageEvent } from './service.ts';
 
 const STAGE_LABELS: Record<PrintStage, string> = {
@@ -32,10 +33,6 @@ const jobsSchema = z.object({
   filter: z.object({ stage: z.enum(PRINT_STAGES).nullish(), overdueOnly: z.boolean().nullish() }).nullish(),
 });
 
-/** Past its due date and not ready yet. Only open orders are ever overdue. */
-export function isOverdue(order: PrintOrderDoc, now = new Date()): boolean {
-  return order.status === 'OPEN' && order.job.stage !== 'READY' && order.dueDate.getTime() < now.getTime();
-}
 
 /**
  * Moves the job to its next stage, or back to printing when the quality check fails (a note saying why is then
@@ -52,6 +49,7 @@ export async function movePrintJob(actor: UserDoc, id: string, input: unknown): 
     const failedCheck = from === 'QUALITY_CHECK' && stage === 'PRINTING';
     if (failedCheck && !note) throw fieldError('note', 'Say why it failed the check.');
     order.job.stage = stage;
+    if (stage === 'READY') order.readyAt = new Date();
     order.job.history.push(stageEvent(stage, actor, note ?? null));
     // Saved in the transaction, so two people moving the same job at once conflict and the second sees the new stage.
     await order.save({ session });

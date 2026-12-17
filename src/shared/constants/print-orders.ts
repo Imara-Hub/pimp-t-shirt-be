@@ -4,7 +4,10 @@ export const PRINT_POSITIONS = ['FRONT', 'BACK', 'SLEEVE'] as const;
 export type PrintPosition = (typeof PRINT_POSITIONS)[number];
 
 /** OPEN from the deposit until collected (Feature 11); CANCELLED frees the shirts and pays the money back. */
-export const PRINT_ORDER_STATUSES = ['OPEN', 'CANCELLED'] as const;
+export const PRINT_ORDER_STATUSES = ['OPEN', 'COLLECTED', 'CANCELLED'] as const;
+
+/** A ready order not picked up within this many days is flagged as uncollected. */
+export const UNCOLLECTED_DAYS = 14;
 
 export type PrintOrderStatus = (typeof PRINT_ORDER_STATUSES)[number];
 

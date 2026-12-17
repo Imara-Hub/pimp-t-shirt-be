@@ -12,6 +12,7 @@ import {
   DEFAULT_DEPOSIT_PERCENT,
   PRINT_ORDER_STATUSES,
   PRINT_POSITIONS,
+  PRINT_STAGES,
   type PrintStage,
 } from '../../shared/constants/print-orders.ts';
 import { noteSchema } from '../../shared/schemas/note.ts';
@@ -34,6 +35,7 @@ import {
   type PrintOrderDoc,
   type StageEventRecord,
 } from './model.ts';
+import { uncollectedBefore } from './flags.ts';
 
 /** What decides the price: the shirt, how many of each size, the prints, rush and the deposit share. */
 const specSchema = z.object({
@@ -67,6 +69,8 @@ const createPrintOrderSchema = specSchema.extend({
 
 const addPaymentSchema = z.object({ payments: paymentsSchema.min(1, 'add how the customer paid') });
 
+const collectSchema = z.object({ payments: paymentsSchema.default([]) });
+
 const cancelSchema = z.object({ reason: noteSchema.min(3, 'say why, in at least 3 characters') });
 
 const listSchema = z.object({
@@ -75,6 +79,8 @@ const listSchema = z.object({
       status: z.enum(PRINT_ORDER_STATUSES).nullish(),
       customerId: objectIdSchema.nullish(),
       unpaidOnly: z.boolean().nullish(),
+      stage: z.enum(PRINT_STAGES).nullish(),
+      uncollectedOnly: z.boolean().nullish(),
       from: z.date().nullish(),
       to: z.date().nullish(),
     })
@@ -288,6 +294,40 @@ export async function addPrintOrderPayment(actor: UserDoc, id: string, input: un
 }
 
 /**
+ * Hands a ready order to the customer. Any balance can be paid in the same step, through the shift; nothing may be
+ * left to pay after it. The held shirts leave the shelf as sold.
+ */
+export async function collectPrintOrder(actor: UserDoc, id: string, input: unknown): Promise<PrintOrderDoc> {
+  const { payments } = parseInput(collectSchema, input);
+  return mongoose.connection.transaction(async (session) => {
+    const order = await findOpenOrder(id, session);
+    if (order.job.stage !== 'READY') {
+      throw appError(ErrorCode.BAD_USER_INPUT, `${order.number} is not ready yet, so it cannot be collected.`);
+    }
+    const balance = order.total - order.paid;
+    const amount = sumAmounts(payments);
+    if (amount > balance) throw fieldError('payments', `Only ${balance} is left to pay, but ${amount} was entered.`);
+    if (amount < balance) {
+      throw fieldError('payments', `${balance - amount} is still to pay: take the full balance before handing it over.`);
+    }
+    if (payments.length > 0) {
+      order.payments.push(...(await takePayments(session, actor, payments, 'PAYMENT')));
+      order.paid += amount;
+    }
+    for (const line of order.lines) {
+      if (!line.variantId) continue;
+      const movement = { variantId: line.variantId.toString(), quantity: line.quantity, actor, note: `Collected ${order.number}` };
+      await applyStockMovement(session, { ...movement, reason: 'RELEASE' });
+      await applyStockMovement(session, { ...movement, reason: 'SALE' });
+    }
+    order.status = 'COLLECTED';
+    order.collected = actorStamp(actor);
+    await order.save({ session });
+    return order;
+  });
+}
+
+/**
  * Cancels an open order: the shirts are freed for sale and everything paid goes back out of the person's open shift,
  * by the methods it came in. Audited with the reason.
  */
@@ -351,7 +391,9 @@ export function stageEvent(stage: PrintStage, actor: UserDoc, note: string | nul
 /** The order, read in the transaction; refused unless it is still open. */
 export async function findOpenOrder(id: string, session: ClientSession): Promise<PrintOrderDoc> {
   const order = await findByIdOrThrow(PrintOrderModel, id, 'Print order', session);
-  if (order.status !== 'OPEN') throw appError(ErrorCode.BAD_USER_INPUT, `${order.number} is cancelled.`);
+  if (order.status !== 'OPEN') {
+    throw appError(ErrorCode.BAD_USER_INPUT, `${order.number} is ${order.status === 'COLLECTED' ? 'already collected' : 'cancelled'}.`);
+  }
   return order;
 }
 
@@ -369,6 +411,11 @@ export async function listPrintOrders(input: unknown): Promise<Page<PrintOrderDo
   if (filter?.status) query.status = filter.status;
   if (filter?.customerId) query.customerId = filter.customerId;
   if (filter?.unpaidOnly) query.$expr = { $gt: ['$total', '$paid'] };
+  if (filter?.stage) query['job.stage'] = filter.stage;
+  if (filter?.uncollectedOnly) {
+    query.status = 'OPEN';
+    query.readyAt = { $lt: uncollectedBefore() };
+  }
   const created = createdBetween(filter?.from, filter?.to);
   if (created) query.createdAt = created;
   return findPage(PrintOrderModel, query, { first, after });

@@ -69,6 +69,12 @@ export interface PrintJobRecord {
   misprints: MisprintRecord[];
 }
 
+export interface CollectionRecord {
+  actorId: Types.ObjectId;
+  actorName: string;
+  at: Date;
+}
+
 interface CancellationRecord {
   reason: string;
   actorId: Types.ObjectId;
@@ -104,6 +110,10 @@ interface PrintOrderRecord {
   payments: OrderPaymentRecord[];
   status: PrintOrderStatus;
   job: PrintJobRecord;
+  /** When the job last reached READY; null before that. */
+  readyAt: Date | null;
+  /** Who handed the order over, and when. */
+  collected: CollectionRecord | null;
   cancellation: CancellationRecord | null;
   createdById: Types.ObjectId;
   createdByName: string;
@@ -216,6 +226,8 @@ const printOrderSchema = new Schema<PrintOrderRecord>(
     payments: { type: [orderPaymentSchema], required: true },
     status: { type: String, enum: PRINT_ORDER_STATUSES, required: true, default: 'OPEN' },
     job: { type: printJobSchema, required: true, default: () => ({}) },
+    readyAt: { type: Date, default: null },
+    collected: { type: new Schema<CollectionRecord>(actorFields, { _id: false }), default: null },
     cancellation: { type: cancellationSchema, default: null },
     createdById: { type: Schema.Types.ObjectId, required: true, ref: 'User' },
     createdByName: { type: String, required: true },

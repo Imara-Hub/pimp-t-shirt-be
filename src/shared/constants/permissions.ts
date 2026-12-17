@@ -61,6 +61,7 @@ export const PERMISSIONS = {
   printOrder: TAKES_PAYMENT,
   createPrintOrder: TAKES_PAYMENT,
   addPrintOrderPayment: TAKES_PAYMENT,
+  collectPrintOrder: TAKES_PAYMENT,
   cancelPrintOrder: MANAGERS,
   /** Taking less than the usual 50% deposit up front. */
   lowerDeposit: MANAGERS,
