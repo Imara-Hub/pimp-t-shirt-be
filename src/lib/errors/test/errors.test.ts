@@ -19,6 +19,21 @@ describe('maskError', () => {
     expect(maskError(parseError, 'Unexpected error.')).toBe(parseError);
   });
 
+  it('turns a variable of the wrong type into BAD_USER_INPUT with its message', () => {
+    const scalarError = new GraphQLError('Int cannot represent non-integer value: 99.9');
+    const wrapped = new GraphQLError('Variable "$input" got invalid value 99.9 at "input.price".', {
+      originalError: scalarError,
+    });
+    const masked = maskError(wrapped, 'Unexpected error.') as GraphQLError;
+    expect(masked.extensions.code).toBe('BAD_USER_INPUT');
+    expect(masked.message).toBe(wrapped.message);
+  });
+
+  it('still masks a code-less GraphQLError raised inside a resolver', () => {
+    const located = locatedError(new GraphQLError('internal detail'), undefined, ['orders']);
+    expect((maskError(located, 'Unexpected error.') as GraphQLError).extensions.code).toBe('INTERNAL_SERVER_ERROR');
+  });
+
   it('hides unexpected errors in production, keeping the path', () => {
     const located = locatedError(new Error('connection string leaked'), undefined, ['orders']);
     const masked = maskError(located, 'Unexpected error.', false) as GraphQLError;

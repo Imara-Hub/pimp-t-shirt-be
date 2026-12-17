@@ -1,11 +1,15 @@
+import mongoose, { mongo } from 'mongoose';
 import { z } from 'zod';
-import { unauthenticated } from '../../lib/errors/errors.ts';
+import { recordAudit } from '../../lib/audit/audit.ts';
+import { ErrorCode, appError, unauthenticated } from '../../lib/errors/errors.ts';
 import { signToken, type SignedToken } from '../../lib/jwt/jwt.ts';
 import { hashPin, verifyPin } from '../../lib/pin/pin.ts';
 import { parseInput } from '../../lib/validation/validation.ts';
-import { pinSchema } from '../../shared/schemas/pin.ts';
 import { tzPhoneSchema } from '../../shared/schemas/phone.ts';
+import { pinSchema } from '../../shared/schemas/pin.ts';
 import { UserModel, type UserDoc } from '../users/model.ts';
+import { insertUser, newAccountSchema } from '../users/service.ts';
+import { ShopSetupModel } from './model.ts';
 
 const MAX_FAILED_PINS = 5;
 const LOCK_MS = 15 * 60_000;
@@ -21,6 +25,37 @@ interface LoginResult extends SignedToken {
   user: UserDoc;
 }
 
+const ALREADY_SET_UP = 'The shop is already set up. Log in instead.';
+
+/** True until the first account exists: the app then shows sign-up instead of login. */
+export async function needsSetup(): Promise<boolean> {
+  return !(await UserModel.exists({}));
+}
+
+/**
+ * Public. Creates the first Owner and logs them in. Works only while the shop has no accounts:
+ * after that, the Owner adds staff. Two sign-ups at the same moment both write the one ShopSetup
+ * record, so only one of them can commit.
+ */
+export async function signUpOwner(input: unknown): Promise<LoginResult> {
+  const { pin, ...data } = parseInput(newAccountSchema, input);
+  const pinHash = await hashPin(pin);
+
+  try {
+    const user = await mongoose.connection.transaction(async (session) => {
+      if (await UserModel.exists({}).session(session)) throw appError(ErrorCode.FORBIDDEN, ALREADY_SET_UP);
+      await ShopSetupModel.create([{ _id: 'shop', completedAt: new Date() }], { session });
+      return insertUser({ ...data, role: 'OWNER', pinHash }, null, session);
+    });
+    return { ...signToken(user), user };
+  } catch (error) {
+    if (error instanceof mongo.MongoServerError && error.code === 11000) {
+      throw appError(ErrorCode.FORBIDDEN, ALREADY_SET_UP);
+    }
+    throw error;
+  }
+}
+
 export async function login(input: unknown): Promise<LoginResult> {
   const { phone, pin } = parseInput(loginSchema, input);
 
@@ -33,12 +68,20 @@ export async function login(input: unknown): Promise<LoginResult> {
 
   const claim = await claimAttempt(user);
   if (!(await verifyPin(pin, user.pinHash))) {
+    if (!claim.lockedUntil) throw unauthenticated(INVALID_CREDENTIALS);
     // The claim that used up the last try has already locked the account.
-    throw unauthenticated(claim.lockedUntil ? lockedMessage(claim.lockedUntil) : INVALID_CREDENTIALS);
+    await recordAudit({
+      actor: null,
+      action: 'USER_LOCKED',
+      entityType: 'USER',
+      entityId: user._id,
+      reason: `${MAX_FAILED_PINS} wrong PINs in a row`,
+    });
+    throw unauthenticated(lockedMessage(claim.lockedUntil));
   }
 
   await UserModel.updateOne({ _id: user._id }, { failedPinAttempts: 0, lockedUntil: null });
-  return { ...signToken(user.id), user };
+  return { ...signToken(user), user };
 }
 
 /**

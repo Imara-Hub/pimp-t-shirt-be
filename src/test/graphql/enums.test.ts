@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest';
+import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES } from '../../shared/constants/audit.ts';
+import { PRINT_SIZES, PRODUCT_TYPES } from '../../shared/constants/catalogue.ts';
+import { ROLES } from '../../shared/constants/roles.ts';
+import { execute } from '../graphql.ts';
+
+/**
+ * Each GraphQL enum must list exactly the values of its TypeScript constant. If they drift, a value
+ * stored in the DB but missing from the enum makes every query that returns it fail.
+ */
+const ENUMS: [graphqlName: string, values: readonly string[]][] = [
+  ['Role', ROLES],
+  ['AuditAction', AUDIT_ACTIONS],
+  ['AuditEntityType', AUDIT_ENTITY_TYPES],
+  ['ProductType', PRODUCT_TYPES],
+  ['PrintSize', PRINT_SIZES],
+];
+
+describe('GraphQL enums match the TypeScript constants', () => {
+  it.each(ENUMS)('%s', async (name, values) => {
+    const result = await execute<{ __type: { enumValues: { name: string }[] } | null }>(
+      'query ($name: String!) { __type(name: $name) { enumValues { name } } }',
+      { variables: { name } },
+    );
+    const graphqlValues = result.data?.__type?.enumValues.map((value) => value.name) ?? [];
+    expect([...graphqlValues].sort()).toEqual([...values].sort());
+  });
+});

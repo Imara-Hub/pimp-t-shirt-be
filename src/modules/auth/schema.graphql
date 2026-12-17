@@ -4,6 +4,19 @@ input LoginInput {
   pin: String!
 }
 
+input SignUpOwnerInput {
+  name: String!
+  "Tanzanian mobile number, e.g. 0712345678."
+  phone: String!
+  "4 or 6 digits."
+  pin: String!
+}
+
+type SetupStatus {
+  "True until the first account exists: show sign-up instead of login."
+  needsSetup: Boolean!
+}
+
 type AuthPayload {
   "Send as `Authorization: Bearer <token>`. Valid for 12 hours."
   token: String!
@@ -14,9 +27,13 @@ type AuthPayload {
 type Query {
   "The logged-in user."
   me: User!
+  "Public."
+  setupStatus: SetupStatus!
 }
 
 type Mutation {
   "Public. 5 wrong PINs lock the account for 15 minutes."
   login(input: LoginInput!): AuthPayload!
+  "Public, and works only once: creates the first Owner while the shop has no accounts, and logs them in."
+  signUpOwner(input: SignUpOwnerInput!): AuthPayload!
 }

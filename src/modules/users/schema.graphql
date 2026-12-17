@@ -21,12 +21,12 @@ input CreateUserInput {
   name: String!
   "Tanzanian mobile number, e.g. 0712345678."
   phone: String!
-  "4 to 6 digits."
+  "4 or 6 digits."
   pin: String!
   role: Role!
 }
 
-"Only the fields you send are changed. Setting a new PIN also unlocks the account."
+"Only the fields you send are changed. Setting a new PIN also unlocks the account and logs the user out of every device."
 input UpdateUserInput {
   name: String
   phone: String

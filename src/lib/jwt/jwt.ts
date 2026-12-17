@@ -9,23 +9,31 @@ export interface SignedToken {
   expiresAt: Date;
 }
 
-/** Signs a token carrying only the user id; role and status are read from the DB per request. */
-export function signToken(userId: string): SignedToken {
+/** Who a token belongs to. A token stops working once the user's sessionVersion moves on. */
+export interface TokenOwner {
+  id: string;
+  sessionVersion: number;
+}
+
+/** Signs a token carrying the user id and session version; role and status are read from the DB per request. */
+export function signToken(owner: TokenOwner): SignedToken {
   // Fix the issue time ourselves so expiresAt matches the token's own `exp` to the second.
   const issuedAt = Math.floor(Date.now() / 1000);
-  const token = jwt.sign({ iat: issuedAt }, env.JWT_SECRET, {
+  const token = jwt.sign({ iat: issuedAt, ver: owner.sessionVersion }, env.JWT_SECRET, {
     algorithm: ALGORITHM,
-    subject: userId,
+    subject: owner.id,
     expiresIn: TOKEN_LIFETIME_SECONDS,
   });
   return { token, expiresAt: new Date((issuedAt + TOKEN_LIFETIME_SECONDS) * 1000) };
 }
 
-/** Returns the user id, or null if the token is malformed, tampered with or expired. */
-export function verifyToken(token: string): string | null {
+/** Returns the token's owner, or null if the token is malformed, tampered with or expired. */
+export function verifyToken(token: string): TokenOwner | null {
   try {
     const payload = jwt.verify(token, env.JWT_SECRET, { algorithms: [ALGORITHM] });
-    return typeof payload === 'object' && typeof payload.sub === 'string' ? payload.sub : null;
+    if (typeof payload !== 'object' || typeof payload.sub !== 'string') return null;
+    const version: unknown = payload.ver;
+    return typeof version === 'number' ? { id: payload.sub, sessionVersion: version } : null;
   } catch {
     return null;
   }

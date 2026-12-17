@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { useTestDb } from '../../../test/db.ts';
 import { createTestUser, type TestUser } from '../../../test/factories.ts';
 import { errorCode, execute } from '../../../test/graphql.ts';
+import { itEnforcesPermissions } from '../../../test/permissions.ts';
 import { login } from '../../auth/service.ts';
 import { UserModel } from '../model.ts';
-import { createFirstOwner } from '../service.ts';
 
 interface UserView {
   id: string;
@@ -119,6 +119,27 @@ describe('staff management', () => {
     await expect(login({ phone: user.phone, pin: '9753' })).resolves.toBeDefined();
   });
 
+  it('a new PIN logs the user out of every older session', async () => {
+    const cashier = await createTestUser('CASHIER');
+    const ME = 'query { me { id } }';
+    expect((await execute(ME, { token: cashier.token })).errors).toBeUndefined();
+
+    await asOwner(UPDATE, { id: cashier.user.id, input: { pin: '9753' } });
+
+    expect(errorCode(await execute(ME, { token: cashier.token }))).toBe('UNAUTHENTICATED');
+    const fresh = await login({ phone: cashier.user.phone, pin: '9753' });
+    expect((await execute(ME, { token: fresh.token })).errors).toBeUndefined();
+  });
+
+  it('a token from before a deactivation stays dead after reactivation', async () => {
+    const cashier = await createTestUser('CASHIER');
+
+    await asOwner(DEACTIVATE, { id: cashier.user.id });
+    await asOwner(UPDATE, { id: cashier.user.id, input: { active: true } });
+
+    expect(errorCode(await execute('query { me { id } }', { token: cashier.token }))).toBe('UNAUTHENTICATED');
+  });
+
   it('a role change takes effect on the next request', async () => {
     const second = await createTestUser('OWNER');
     await asOwner(UPDATE, { id: second.user.id, input: { role: 'CASHIER' } });
@@ -168,38 +189,17 @@ describe('staff management', () => {
 });
 
 describe('staff management permissions', () => {
-  const operations = [
-    ['users', USERS, {}],
-    ['createUser', CREATE, { input: newCashier }],
-    ['updateUser', UPDATE, { id: '0123456789abcdef01234567', input: { name: 'X' } }],
-    ['deactivateUser', DEACTIVATE, { id: '0123456789abcdef01234567' }],
-  ] as const;
-
-  it.each(['MANAGER', 'CASHIER', 'PRINT_OPERATOR'] as const)('%s gets FORBIDDEN on every operation', async (role) => {
-    const { token } = await createTestUser(role);
-    for (const [, query, variables] of operations) {
-      expect(errorCode(await execute(query, { token, variables }))).toBe('FORBIDDEN');
-    }
-  });
-
-  it('gives UNAUTHENTICATED without a token', async () => {
-    for (const [, query, variables] of operations) {
-      expect(errorCode(await execute(query, { variables }))).toBe('UNAUTHENTICATED');
-    }
-  });
+  const unknownId = '0123456789abcdef01234567';
+  itEnforcesPermissions([
+    { permission: 'users', query: USERS },
+    { permission: 'createUser', query: CREATE, variables: { input: newCashier } },
+    { permission: 'updateUser', query: UPDATE, variables: { id: unknownId, input: { name: 'X' } } },
+    { permission: 'deactivateUser', query: DEACTIVATE, variables: { id: unknownId } },
+  ]);
 });
 
-describe('createFirstOwner (seed script)', () => {
-  it('creates the first Owner once, then refuses', async () => {
-    const owner = await createFirstOwner({ name: 'Shop Owner', phone: '0754000000', pin: '135790' });
-    expect(owner.role).toBe('OWNER');
-
-    await expect(
-      createFirstOwner({ name: 'Another', phone: '0754000001', pin: '135790' }),
-    ).rejects.toThrow('An Owner already exists.');
-  });
-
-  it('validates the input like any other user', async () => {
-    await expect(createFirstOwner({ name: 'Owner', phone: 'bad', pin: '1' })).rejects.toThrow(/Invalid input/);
+describe('PIN rule for new and changed PINs', () => {
+  it.each(['12345', '123', '1234567'])('refuses %s: a PIN must be 4 or 6 digits', async (pin) => {
+    await expect(createTestUser('CASHIER', { pin })).rejects.toThrow('pin: must be 4 or 6 digits');
   });
 });

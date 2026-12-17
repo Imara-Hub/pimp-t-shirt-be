@@ -7,6 +7,17 @@ export const PERMISSIONS = {
   createUser: ['OWNER'],
   updateUser: ['OWNER'],
   deactivateUser: ['OWNER'],
+  auditLog: ['OWNER'],
+  products: ROLES,
+  product: ROLES,
+  printPrices: ROLES,
+  pricingSettings: ROLES,
+  /** Field-level: shirt and print costs (margins) are hidden from other roles. */
+  viewCost: ['OWNER', 'MANAGER'],
+  createProduct: ['OWNER', 'MANAGER'],
+  updateProduct: ['OWNER', 'MANAGER'],
+  setPrintPrice: ['OWNER', 'MANAGER'],
+  updatePricingSettings: ['OWNER', 'MANAGER'],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

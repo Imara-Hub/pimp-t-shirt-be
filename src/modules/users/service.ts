@@ -1,21 +1,20 @@
-import { isValidObjectId, mongo } from 'mongoose';
+import mongoose, { isValidObjectId, mongo, type ClientSession } from 'mongoose';
 import { z } from 'zod';
+import { auditChanges, recordAudit } from '../../lib/audit/audit.ts';
 import { notFound } from '../../lib/errors/errors.ts';
 import { hashPin } from '../../lib/pin/pin.ts';
-import { fieldError, parseInput } from '../../lib/validation/validation.ts';
-import { ROLES } from '../../shared/constants/roles.ts';
+import { fieldError, hasChanges, parseInput } from '../../lib/validation/validation.ts';
+import type { AuditAction } from '../../shared/constants/audit.ts';
+import { ROLES, type Role } from '../../shared/constants/roles.ts';
+import { nameSchema } from '../../shared/schemas/name.ts';
 import { pinSchema } from '../../shared/schemas/pin.ts';
 import { tzPhoneSchema } from '../../shared/schemas/phone.ts';
 import { UserModel, type UserDoc } from './model.ts';
 
-const nameSchema = z.string().trim().min(1, 'is required').max(80, 'must be at most 80 characters');
+/** Name, phone and PIN of a new account. */
+export const newAccountSchema = z.object({ name: nameSchema, phone: tzPhoneSchema, pin: pinSchema });
 
-const createUserSchema = z.object({
-  name: nameSchema,
-  phone: tzPhoneSchema,
-  pin: pinSchema,
-  role: z.enum(ROLES),
-});
+const createUserSchema = newAccountSchema.extend({ role: z.enum(ROLES) });
 
 const updateUserSchema = z
   .object({
@@ -25,81 +24,139 @@ const updateUserSchema = z
     role: z.enum(ROLES).nullish(),
     active: z.boolean().nullish(),
   })
-  .refine((input) => Object.values(input).some((value) => value != null), 'nothing to update');
+  .refine(hasChanges, 'nothing to update');
 
-interface FirstOwnerInput {
+interface NewUser {
   name: string;
   phone: string;
-  pin: string;
+  role: Role;
+  pinHash: string;
 }
 
 export function listUsers(): Promise<UserDoc[]> {
   return UserModel.find().sort({ active: -1, name: 1 }).collation({ locale: 'en', strength: 2 }).exec();
 }
 
-export async function createUser(input: unknown): Promise<UserDoc> {
+/** Creates a staff account. `actor` null records the new user as creating their own account. */
+export async function createUser(actor: UserDoc | null, input: unknown): Promise<UserDoc> {
   const { pin, ...data } = parseInput(createUserSchema, input);
   const pinHash = await hashPin(pin);
-  return withUniquePhone(() => UserModel.create({ ...data, pinHash }));
+  return writeUser((session) => insertUser({ ...data, pinHash }, actor, session));
 }
 
-/** Used once, by the seed script, to bootstrap the shop. Refuses if any Owner exists. */
-export async function createFirstOwner(input: FirstOwnerInput): Promise<UserDoc> {
-  if (await UserModel.exists({ role: 'OWNER' })) {
-    throw new Error('An Owner already exists. Create other staff from the app.');
-  }
-  return createUser({ ...input, role: 'OWNER' });
+/**
+ * Saves a new user and its USER_CREATED audit entry in the caller's transaction. With `actor` null,
+ * the new user is recorded as the actor (they created their own account).
+ */
+export async function insertUser(data: NewUser, actor: UserDoc | null, session: ClientSession): Promise<UserDoc> {
+  const [user] = await UserModel.create([data], { session });
+  if (!user) throw new Error('User was not created.');
+  await recordAudit(
+    {
+      actor: actor ?? user,
+      action: 'USER_CREATED',
+      entityType: 'USER',
+      entityId: user._id,
+      changes: auditChanges([
+        ['name', null, user.name],
+        ['phone', null, user.phone],
+        ['role', null, user.role],
+      ]),
+    },
+    session,
+  );
+  return user;
 }
 
-export async function updateUser(actor: UserDoc, id: string, input: unknown): Promise<UserDoc> {
-  const changes = parseInput(updateUserSchema, input);
-  const user = await findUser(id);
-
-  if (changes.active === false && user.id === actor.id) {
-    throw fieldError('active', 'You cannot deactivate your own account.');
-  }
-  const losesOwner =
-    user.role === 'OWNER' &&
-    user.active &&
-    (changes.active === false || (changes.role != null && changes.role !== 'OWNER'));
-  if (losesOwner && !(await hasOtherActiveOwner(user))) {
-    throw fieldError(
-      changes.active === false ? 'active' : 'role',
-      'The shop must keep at least one active Owner.',
-    );
-  }
-
-  if (changes.name != null) user.name = changes.name;
-  if (changes.phone != null) user.phone = changes.phone;
-  if (changes.role != null) user.role = changes.role;
-  if (changes.active != null) user.active = changes.active;
-  if (changes.pin != null) {
-    user.pinHash = await hashPin(changes.pin);
-    user.failedPinAttempts = 0;
-    user.lockedUntil = null;
-  }
-  return withUniquePhone(() => user.save());
+export function updateUser(actor: UserDoc, id: string, input: unknown): Promise<UserDoc> {
+  return applyUserChanges(actor, id, input, 'USER_UPDATED');
 }
 
 export function deactivateUser(actor: UserDoc, id: string): Promise<UserDoc> {
-  return updateUser(actor, id, { active: false });
+  return applyUserChanges(actor, id, { active: false }, 'USER_DEACTIVATED');
 }
 
-async function findUser(id: string): Promise<UserDoc> {
-  const user = isValidObjectId(id) ? await UserModel.findById(id) : null;
+async function applyUserChanges(
+  actor: UserDoc,
+  id: string,
+  input: unknown,
+  action: AuditAction,
+): Promise<UserDoc> {
+  const changes = parseInput(updateUserSchema, input);
+  // Hashing is slow; do it before the transaction so the transaction stays short.
+  const pinHash = changes.pin != null ? await hashPin(changes.pin) : null;
+
+  return writeUser(async (session) => {
+    const user = await findUser(id, session);
+
+    if (changes.active === false && user.id === actor.id) {
+      throw fieldError('active', 'You cannot deactivate your own account.');
+    }
+    const losesOwner =
+      user.role === 'OWNER' &&
+      user.active &&
+      (changes.active === false || (changes.role != null && changes.role !== 'OWNER'));
+    if (losesOwner && !(await claimOtherActiveOwner(user, session))) {
+      throw fieldError(
+        changes.active === false ? 'active' : 'role',
+        'The shop must keep at least one active Owner.',
+      );
+    }
+
+    const audited = auditChanges([
+      ['name', user.name, changes.name ?? user.name],
+      ['phone', user.phone, changes.phone ?? user.phone],
+      ['role', user.role, changes.role ?? user.role],
+      ['active', user.active, changes.active ?? user.active],
+      // Never the PIN or its hash: only the fact that it changed.
+      ['pin', null, pinHash ? 'changed' : null],
+    ]);
+    if (audited.length === 0) return user;
+
+    if (changes.name != null) user.name = changes.name;
+    if (changes.phone != null) user.phone = changes.phone;
+    if (changes.role != null) user.role = changes.role;
+    if (changes.active != null) user.active = changes.active;
+    if (pinHash) {
+      user.pinHash = pinHash;
+      user.failedPinAttempts = 0;
+      user.lockedUntil = null;
+    }
+    // A new PIN or a deactivation logs the user out everywhere; reactivating does not revive old tokens.
+    if (pinHash || changes.active === false) user.sessionVersion += 1;
+    await user.save({ session });
+    await recordAudit({ actor, action, entityType: 'USER', entityId: user._id, changes: audited }, session);
+    return user;
+  });
+}
+
+async function findUser(id: string, session: ClientSession): Promise<UserDoc> {
+  const user = isValidObjectId(id) ? await UserModel.findById(id).session(session) : null;
   if (!user) throw notFound('User');
   return user;
 }
 
-async function hasOtherActiveOwner(user: UserDoc): Promise<boolean> {
-  const other = await UserModel.exists({ role: 'OWNER', active: true, _id: { $ne: user._id } });
-  return other !== null;
+/**
+ * True if another active Owner exists. It also writes to those Owners (a version bump), so two
+ * transactions removing different Owners at the same moment conflict, and the retried one sees
+ * the other's change. Without that write, both could pass and leave the shop with no Owner.
+ */
+async function claimOtherActiveOwner(user: UserDoc, session: ClientSession): Promise<boolean> {
+  const others = await UserModel.updateMany(
+    { role: 'OWNER', active: true, _id: { $ne: user._id } },
+    { $inc: { __v: 1 } },
+    { session },
+  );
+  return others.modifiedCount > 0;
 }
 
-/** Turns the unique-index violation on phone into a clear BAD_USER_INPUT. */
-async function withUniquePhone(write: () => Promise<UserDoc>): Promise<UserDoc> {
+/**
+ * Runs a user write and its audit entry in one transaction, and turns the unique-index violation
+ * on phone into a clear BAD_USER_INPUT.
+ */
+async function writeUser(write: (session: ClientSession) => Promise<UserDoc>): Promise<UserDoc> {
   try {
-    return await write();
+    return await mongoose.connection.transaction(write);
   } catch (error) {
     if (error instanceof mongo.MongoServerError && error.code === 11000) {
       throw fieldError('phone', 'A user with this phone number already exists.');
