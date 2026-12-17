@@ -10,6 +10,12 @@ enum AuditAction {
   PRINT_PRICE_SET
   "The design fee or rush fee changed."
   PRICING_UPDATED
+  "Stock arrived. One entry per delivery; each change is a SKU going from its old to its new count."
+  STOCK_RECEIVED
+  "Stock was corrected after a count. The reason holds the note."
+  STOCK_ADJUSTED
+  "Damaged stock was written off. The reason holds the note."
+  STOCK_SPOILED
 }
 
 enum AuditEntityType {
@@ -17,6 +23,8 @@ enum AuditEntityType {
   PRODUCT
   PRINT_PRICE
   PRICING
+  "One size and colour of a product."
+  VARIANT
 }
 
 "One field's change. Values are shown as text; a PIN change shows only `changed`."

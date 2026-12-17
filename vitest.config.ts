@@ -10,6 +10,8 @@ export default defineConfig({
     include: ['src/**/*.test.ts'],
     globalSetup: ['src/test/global-setup.ts'],
     hookTimeout: 120_000,
+    // PIN hashing (bcryptjs, pure JS) is slow when every test file runs at once.
+    testTimeout: 20_000,
     restoreMocks: true,
     env: {
       NODE_ENV: 'test',

@@ -5,7 +5,9 @@ import { maskError } from '../lib/errors/errors.ts';
 import { auditResolvers } from '../modules/audit/resolvers.ts';
 import { authResolvers } from '../modules/auth/resolvers.ts';
 import { catalogueResolvers } from '../modules/catalogue/resolvers.ts';
+import { customersResolvers } from '../modules/customers/resolvers.ts';
 import { healthResolvers } from '../modules/health/resolvers.ts';
+import { stockResolvers } from '../modules/stock/resolvers.ts';
 import { usersResolvers } from '../modules/users/resolvers.ts';
 import type { Resolvers } from '../types/graphql.ts';
 import { buildContext, type GraphQLContext } from './context.ts';
@@ -26,6 +28,8 @@ const resolvers: Resolvers[] = [
   usersResolvers,
   auditResolvers,
   catalogueResolvers,
+  stockResolvers,
+  customersResolvers,
 ];
 
 export function createYogaServer(options: { isDev: boolean }) {

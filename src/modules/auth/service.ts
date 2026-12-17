@@ -1,6 +1,7 @@
-import mongoose, { mongo } from 'mongoose';
+import mongoose from 'mongoose';
 import { z } from 'zod';
 import { recordAudit } from '../../lib/audit/audit.ts';
+import { isDuplicateKey } from '../../lib/db/find.ts';
 import { ErrorCode, appError, unauthenticated } from '../../lib/errors/errors.ts';
 import { signToken, type SignedToken } from '../../lib/jwt/jwt.ts';
 import { hashPin, verifyPin } from '../../lib/pin/pin.ts';
@@ -49,7 +50,7 @@ export async function signUpOwner(input: unknown): Promise<LoginResult> {
     });
     return { ...signToken(user), user };
   } catch (error) {
-    if (error instanceof mongo.MongoServerError && error.code === 11000) {
+    if (isDuplicateKey(error)) {
       throw appError(ErrorCode.FORBIDDEN, ALREADY_SET_UP);
     }
     throw error;

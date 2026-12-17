@@ -1,8 +1,9 @@
-import mongoose, { isValidObjectId, type ClientSession, type QueryFilter } from 'mongoose';
+import mongoose, { type ClientSession, type QueryFilter } from 'mongoose';
 import { z } from 'zod';
 import { auditChanges, recordAudit } from '../../lib/audit/audit.ts';
 import { nextSequence } from '../../lib/counters/counters.ts';
-import { notFound } from '../../lib/errors/errors.ts';
+import { findByIdOrThrow } from '../../lib/db/find.ts';
+import { searchPattern, searchSchema } from '../../lib/search/search.ts';
 import { hasChanges, parseInput } from '../../lib/validation/validation.ts';
 import {
   PRINT_SIDES,
@@ -25,7 +26,7 @@ import {
 const lowStockLevelSchema = z.number().int('must be a whole number').min(0, 'cannot be negative');
 
 const listProductsSchema = z.object({
-  search: z.string().trim().max(80).nullish(),
+  search: searchSchema,
   type: z.enum(PRODUCT_TYPES).nullish(),
   includeInactive: z.boolean().nullish(),
 });
@@ -73,16 +74,14 @@ export function listProducts(input: unknown): Promise<ProductDoc[]> {
   if (!includeInactive) query.active = true;
   if (type) query.type = type;
   if (search) {
-    const pattern = new RegExp(escapeRegex(search), 'i');
+    const pattern = searchPattern(search);
     query.$or = [{ name: pattern }, { code: pattern }];
   }
   return ProductModel.find(query).sort({ name: 1 }).collation({ locale: 'en', strength: 2 }).exec();
 }
 
-export async function getProduct(id: string, session?: ClientSession): Promise<ProductDoc> {
-  const product = isValidObjectId(id) ? await ProductModel.findById(id).session(session ?? null) : null;
-  if (!product) throw notFound('Product');
-  return product;
+export function getProduct(id: string, session?: ClientSession): Promise<ProductDoc> {
+  return findByIdOrThrow(ProductModel, id, 'Product', session);
 }
 
 export async function createProduct(actor: UserDoc, input: unknown): Promise<ProductDoc> {
@@ -206,9 +205,4 @@ export async function updatePricingSettings(actor: UserDoc, input: unknown): Pro
     );
     return { designFee, rushFee };
   });
-}
-
-/** Makes a search typed by a user safe to use inside a regular expression. */
-function escapeRegex(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

@@ -5,6 +5,8 @@ export const ErrorCode = {
   UNAUTHENTICATED: 'UNAUTHENTICATED',
   FORBIDDEN: 'FORBIDDEN',
   NOT_FOUND: 'NOT_FOUND',
+  /** Not enough stock for a sale, reservation or reduction. */
+  INSUFFICIENT_STOCK: 'INSUFFICIENT_STOCK',
   INTERNAL_SERVER_ERROR: 'INTERNAL_SERVER_ERROR',
 } as const;
 
@@ -16,6 +18,7 @@ const PUBLIC_CODES: ReadonlySet<unknown> = new Set<ErrorCode>([
   ErrorCode.UNAUTHENTICATED,
   ErrorCode.FORBIDDEN,
   ErrorCode.NOT_FOUND,
+  ErrorCode.INSUFFICIENT_STOCK,
 ]);
 
 /** The one way to create an API error: a GraphQLError carrying one of our codes. */

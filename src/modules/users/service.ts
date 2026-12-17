@@ -1,7 +1,7 @@
-import mongoose, { isValidObjectId, mongo, type ClientSession } from 'mongoose';
+import mongoose, { type ClientSession } from 'mongoose';
 import { z } from 'zod';
 import { auditChanges, recordAudit } from '../../lib/audit/audit.ts';
-import { notFound } from '../../lib/errors/errors.ts';
+import { findByIdOrThrow, isDuplicateKey } from '../../lib/db/find.ts';
 import { hashPin } from '../../lib/pin/pin.ts';
 import { fieldError, hasChanges, parseInput } from '../../lib/validation/validation.ts';
 import type { AuditAction } from '../../shared/constants/audit.ts';
@@ -130,10 +130,8 @@ async function applyUserChanges(
   });
 }
 
-async function findUser(id: string, session: ClientSession): Promise<UserDoc> {
-  const user = isValidObjectId(id) ? await UserModel.findById(id).session(session) : null;
-  if (!user) throw notFound('User');
-  return user;
+function findUser(id: string, session: ClientSession): Promise<UserDoc> {
+  return findByIdOrThrow(UserModel, id, 'User', session);
 }
 
 /**
@@ -158,7 +156,7 @@ async function writeUser(write: (session: ClientSession) => Promise<UserDoc>): P
   try {
     return await mongoose.connection.transaction(write);
   } catch (error) {
-    if (error instanceof mongo.MongoServerError && error.code === 11000) {
+    if (isDuplicateKey(error)) {
       throw fieldError('phone', 'A user with this phone number already exists.');
     }
     throw error;
