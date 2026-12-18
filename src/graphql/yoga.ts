@@ -55,6 +55,8 @@ export function createYogaServer(options: { isDev: boolean }) {
     graphqlEndpoint: '/graphql',
     graphiql: options.isDev,
     landingPage: false,
+    // Yoga logs every request at info level by default; the shop only needs warnings and errors.
+    logging: 'warn',
     maskedErrors: { maskError, isDev: options.isDev },
     plugins: [limitDepth],
   });
