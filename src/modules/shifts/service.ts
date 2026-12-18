@@ -100,10 +100,10 @@ export function cashDifference(shift: ShiftDoc): number | null {
 
 /** Newest first. Without `seeAll` only the person's own shifts. */
 export async function listShifts(actor: UserDoc, input: unknown, seeAll: boolean): Promise<Page<ShiftDoc>> {
-  const { filter, first, after } = parseInput(listShiftsSchema, input);
+  const { filter, first, offset } = parseInput(listShiftsSchema, input);
   const query: QueryFilter<ShiftDoc> = ownerScope('userId', actor, seeAll, filter?.userId);
   if (filter?.status) query.status = filter.status;
-  return findPage(ShiftModel, query, { first, after });
+  return findPage(ShiftModel, query, { first, offset });
 }
 
 /** One shift; someone without `seeAll` gets NOT_FOUND for another person's. */

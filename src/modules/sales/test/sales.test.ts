@@ -30,9 +30,17 @@ const REFUND = /* GraphQL */ `
   mutation ($id: ID!, $input: RefundSaleInput!) { refundSale(id: $id, input: $input) { ${SALE_FIELDS} } }
 `;
 const SALES = /* GraphQL */ `
-  query ($filter: SaleFilter) { sales(filter: $filter, first: 20) { items { id number status } nextCursor } }
+  query ($filter: SaleFilter) { sales(filter: $filter, first: 20) { items { id number status } total } }
 `;
 const SALE = /* GraphQL */ `query ($id: ID!) { sale(id: $id) { ${SALE_FIELDS} } }`;
+const SUMMARY = /* GraphQL */ `
+  query ($filter: SaleFilter) {
+    salesSummary(filter: $filter) { completedCount completedTotal shirtsSold refundedCount refundedTotal }
+  }
+`;
+const PAGE = /* GraphQL */ `
+  query ($first: Int!, $offset: Int!) { sales(first: $first, offset: $offset) { items { number } total } }
+`;
 const CLOSE = /* GraphQL */ `
   mutation ($id: ID!, $input: CloseShiftInput!) { closeShift(id: $id, input: $input) { expectedCash status } }
 `;
@@ -298,6 +306,42 @@ describe('listing sales', () => {
     expect(await list(manager, { cashierId: cashier.user.id })).toEqual([mine.id]);
     expect(errorCode(await as(cashier, SALE, { id: theirs.id }))).toBe('NOT_FOUND');
   });
+
+  it('pages by offset and says how many there are in all', async () => {
+    const oneShirt = { lines: [{ variantId: shirt.variantId, quantity: 1 }], payments: [{ method: 'CASH', amount: 15_000 }] };
+    for (let index = 0; index < 3; index += 1) await sell(cashier, oneShirt);
+    const page = async (offset: number) =>
+      (await as<{ sales: { items: { number: string }[]; total: number } }>(manager, PAGE, { first: 2, offset })).data?.sales;
+
+    expect(await page(0)).toEqual({ items: [{ number: 'S-000003' }, { number: 'S-000002' }], total: 3 });
+    expect(await page(2)).toEqual({ items: [{ number: 'S-000001' }], total: 3 });
+    expect(await page(4)).toEqual({ items: [], total: 3 });
+  });
+
+  it('adds up the sales a filter matches, refunded ones apart, within what the person may see', async () => {
+    const other = await createTestUser('CASHIER');
+    const refunded = await sell(cashier);
+    await sell(cashier, { lines: [{ variantId: shirt.variantId, quantity: 3 }], payments: [{ method: 'CASH', amount: 45_000 }] });
+    await sell(other);
+    expect((await as(manager, REFUND, { id: refunded.id, input: { reason: 'Wrong size' } })).errors).toBeUndefined();
+    type Summary = { salesSummary: Record<string, number> };
+    const summary = async (user: TestUser, filter?: Record<string, unknown>) =>
+      (await as<Summary>(user, SUMMARY, { filter })).data?.salesSummary;
+
+    expect(await summary(manager)).toEqual({
+      completedCount: 2, completedTotal: 75_000, shirtsSold: 5, refundedCount: 1, refundedTotal: 30_000,
+    });
+    // A cashier is held to their own sales, whatever cashier they ask for.
+    const own = { completedCount: 1, completedTotal: 45_000, shirtsSold: 3, refundedCount: 1, refundedTotal: 30_000 };
+    expect(await summary(cashier)).toEqual(own);
+    expect(await summary(cashier, { cashierId: other.user.id })).toEqual(own);
+    expect(await summary(manager, { cashierId: cashier.user.id, status: 'REFUNDED' })).toEqual({
+      completedCount: 0, completedTotal: 0, shirtsSold: 0, refundedCount: 1, refundedTotal: 30_000,
+    });
+    expect(await summary(manager, { from: new Date(Date.now() + 60_000).toISOString() })).toEqual({
+      completedCount: 0, completedTotal: 0, shirtsSold: 0, refundedCount: 0, refundedTotal: 0,
+    });
+  });
 });
 
 describe('sale permissions', () => {
@@ -306,6 +350,7 @@ describe('sale permissions', () => {
     { permission: 'createSale', query: CREATE, variables: { input: { clientRequestId: 'permission-check', lines: [], payments: [] } } },
     { permission: 'refundSale', query: REFUND, variables: { id: someId, input: { reason: 'Wrong size' } } },
     { permission: 'sales', query: SALES },
+    { permission: 'sales', query: SUMMARY },
     { permission: 'sale', query: SALE, variables: { id: someId } },
   ]);
 });

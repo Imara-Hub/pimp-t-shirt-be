@@ -44,7 +44,7 @@ const CANCEL = /* GraphQL */ `
   mutation ($id: ID!, $input: CancelPrintOrderInput!) { cancelPrintOrder(id: $id, input: $input) { ${ORDER_FIELDS} } }
 `;
 const ORDERS = /* GraphQL */ `
-  query ($filter: PrintOrderFilter) { printOrders(filter: $filter, first: 20) { items { number } nextCursor } }
+  query ($filter: PrintOrderFilter) { printOrders(filter: $filter, first: 20) { items { number } total } }
 `;
 const ORDER = /* GraphQL */ `query ($id: ID!) { printOrder(id: $id) { ${ORDER_FIELDS} } }`;
 

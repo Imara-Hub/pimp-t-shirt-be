@@ -22,7 +22,7 @@ const auditLogQuerySchema = z.object({
 });
 
 export async function listAuditLog(input: unknown): Promise<Page<AuditLogDoc>> {
-  const { filter, first, after } = parseInput(auditLogQuerySchema, input);
+  const { filter, first, offset } = parseInput(auditLogQuerySchema, input);
 
   const query: QueryFilter<AuditLogDoc> = {};
   if (filter?.entityType) query.entityType = filter.entityType;
@@ -31,5 +31,5 @@ export async function listAuditLog(input: unknown): Promise<Page<AuditLogDoc>> {
   if (filter?.action) query.action = filter.action;
   const created = createdBetween(filter?.from, filter?.to);
   if (created) query.createdAt = created;
-  return findPage(AuditLogModel, query, { first, after });
+  return findPage(AuditLogModel, query, { first, offset });
 }

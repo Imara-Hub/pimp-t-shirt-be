@@ -386,7 +386,7 @@ function totalsByMethod(payments: readonly PaymentRecord[]): PaymentRecord[] {
 
 /** Newest first. Everyone who takes payment sees every order: any of them may take the balance or hand it over. */
 export async function listPrintOrders(input: unknown): Promise<Page<PrintOrderDoc>> {
-  const { filter, first, after } = parseInput(listSchema, input);
+  const { filter, first, offset } = parseInput(listSchema, input);
   const query: QueryFilter<PrintOrderDoc> = {};
   if (filter?.status) query.status = filter.status;
   if (filter?.customerId) query.customerId = filter.customerId;
@@ -398,7 +398,7 @@ export async function listPrintOrders(input: unknown): Promise<Page<PrintOrderDo
   }
   const created = createdBetween(filter?.from, filter?.to);
   if (created) query.createdAt = created;
-  return findPage(PrintOrderModel, query, { first, after });
+  return findPage(PrintOrderModel, query, { first, offset });
 }
 
 export function getPrintOrder(id: string): Promise<PrintOrderDoc> {

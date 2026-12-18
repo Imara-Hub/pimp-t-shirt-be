@@ -22,7 +22,7 @@ import { chargeShift, refundThroughShift } from '../shifts/service.ts';
 import { VariantModel } from '../stock/model.ts';
 import { applyStockMovement } from '../stock/service.ts';
 import type { UserDoc } from '../users/model.ts';
-import { SALE_STATUSES, SaleModel, type PaymentRecord, type SaleDoc, type SaleLineRecord } from './model.ts';
+import { SALE_STATUSES, SaleModel, type PaymentRecord, type SaleDoc, type SaleLineRecord, type SaleStatus } from './model.ts';
 
 const createSaleSchema = z.object({
   clientRequestId: clientRequestIdSchema,
@@ -36,16 +36,20 @@ const createSaleSchema = z.object({
 
 const refundSaleSchema = z.object({ reason: noteSchema.min(3, 'say why, in at least 3 characters') });
 
+const saleFilterSchema = z
+  .object({
+    shiftId: objectIdSchema.nullish(),
+    cashierId: objectIdSchema.nullish(),
+    status: z.enum(SALE_STATUSES).nullish(),
+    from: z.date().nullish(),
+    to: z.date().nullish(),
+  })
+  .nullish();
+
+const summarySchema = z.object({ filter: saleFilterSchema });
+
 const listSalesSchema = z.object({
-  filter: z
-    .object({
-      shiftId: objectIdSchema.nullish(),
-      cashierId: objectIdSchema.nullish(),
-      status: z.enum(SALE_STATUSES).nullish(),
-      from: z.date().nullish(),
-      to: z.date().nullish(),
-    })
-    .nullish(),
+  filter: saleFilterSchema,
   ...pageArgs,
 });
 
@@ -177,13 +181,45 @@ export async function refundSale(actor: UserDoc, id: string, input: unknown): Pr
 
 /** Newest first. Without `seeAll` (a Cashier) only the person's own sales. */
 export async function listSales(actor: UserDoc, input: unknown, seeAll: boolean): Promise<Page<SaleDoc>> {
-  const { filter, first, after } = parseInput(listSalesSchema, input);
+  const { filter, first, offset } = parseInput(listSalesSchema, input);
+  return findPage(SaleModel, salesQuery(actor, filter, seeAll), { first, offset });
+}
+
+/** The sales a filter matches, within what the person may see. */
+function salesQuery(actor: UserDoc, filter: z.output<typeof saleFilterSchema>, seeAll: boolean): QueryFilter<SaleDoc> {
   const query: QueryFilter<SaleDoc> = ownerScope('cashierId', actor, seeAll, filter?.cashierId);
   if (filter?.shiftId) query.shiftId = filter.shiftId;
   if (filter?.status) query.status = filter.status;
   const created = createdBetween(filter?.from, filter?.to);
   if (created) query.createdAt = created;
-  return findPage(SaleModel, query, { first, after });
+  return query;
+}
+
+export interface SalesSummary {
+  completedCount: number;
+  completedTotal: number;
+  shirtsSold: number;
+  refundedCount: number;
+  refundedTotal: number;
+}
+
+/** What the sales `listSales` would list add up to, over every page, completed and refunded apart. */
+export async function summarizeSales(actor: UserDoc, input: unknown, seeAll: boolean): Promise<SalesSummary> {
+  const { filter } = parseInput(summarySchema, input);
+  const rows = await SaleModel.aggregate<{ _id: SaleStatus; count: number; total: number; shirts: number }>([
+    // Cast as find would: ids given as text become ObjectIds, which an aggregation does not do by itself.
+    { $match: SaleModel.find().cast(SaleModel, salesQuery(actor, filter, seeAll)) },
+    { $group: { _id: '$status', count: { $sum: 1 }, total: { $sum: '$total' }, shirts: { $sum: { $sum: '$lines.quantity' } } } },
+  ]);
+  const completed = rows.find((row) => row._id === 'COMPLETED');
+  const refunded = rows.find((row) => row._id === 'REFUNDED');
+  return {
+    completedCount: completed?.count ?? 0,
+    completedTotal: completed?.total ?? 0,
+    shirtsSold: completed?.shirts ?? 0,
+    refundedCount: refunded?.count ?? 0,
+    refundedTotal: refunded?.total ?? 0,
+  };
 }
 
 /** One sale; a Cashier gets NOT_FOUND for someone else's. */

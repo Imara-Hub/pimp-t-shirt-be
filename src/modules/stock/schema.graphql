@@ -69,8 +69,8 @@ type StockMovement {
 type StockMovementPage {
   "Newest first."
   items: [StockMovement!]!
-  "Pass as `after` to get the next page; null on the last page."
-  nextCursor: ID
+  "How many match, over every page."
+  total: Int!
 }
 
 input StockMovementFilter {
@@ -111,7 +111,7 @@ type Query {
   "Sizes and colours of active products at or below their low-stock level, emptiest first."
   lowStock: [Variant!]!
   "Owner or Manager. `first` is 1 to 200."
-  stockMovements(filter: StockMovementFilter, first: Int = 50, after: ID): StockMovementPage!
+  stockMovements(filter: StockMovementFilter, first: Int! = 50, offset: Int! = 0): StockMovementPage!
 }
 
 type Mutation {

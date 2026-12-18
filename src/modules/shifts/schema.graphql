@@ -45,7 +45,8 @@ type Shift {
 
 type ShiftPage {
   items: [Shift!]!
-  nextCursor: ID
+  "How many match, over every page."
+  total: Int!
 }
 
 input CloseShiftInput {
@@ -65,7 +66,7 @@ type Query {
   "Your shift for today, or null before it has started. Cashier."
   myShift: Shift
   "Newest first. Owner and Manager see everyone's; a Cashier sees their own."
-  shifts(filter: ShiftFilter, first: Int! = 50, after: ID): ShiftPage!
+  shifts(filter: ShiftFilter, first: Int! = 50, offset: Int! = 0): ShiftPage!
   "Owner and Manager: any shift. Cashier: their own."
   shift(id: ID!): Shift!
 }

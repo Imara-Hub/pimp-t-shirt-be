@@ -23,9 +23,9 @@ const updateCustomerSchema = z
 const listCustomersSchema = z.object({ search: searchSchema, ...pageArgs });
 
 export async function listCustomers(input: unknown): Promise<Page<CustomerDoc>> {
-  const { search, first, after } = parseInput(listCustomersSchema, input);
+  const { search, first, offset } = parseInput(listCustomersSchema, input);
   const query: QueryFilter<CustomerDoc> = search ? { $or: searchClauses(search) } : {};
-  return findPage(CustomerModel, query, { first, after });
+  return findPage(CustomerModel, query, { first, offset });
 }
 
 /**

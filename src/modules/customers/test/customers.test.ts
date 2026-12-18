@@ -13,13 +13,13 @@ interface CustomerView {
 }
 
 interface CustomerPage {
-  customers: { items: CustomerView[]; nextCursor: string | null };
+  customers: { items: CustomerView[]; total: number };
 }
 
 const FIELDS = 'id name phone note';
 const CUSTOMERS = /* GraphQL */ `
-  query ($search: String, $first: Int!, $after: ID) {
-    customers(search: $search, first: $first, after: $after) { items { ${FIELDS} } nextCursor }
+  query ($search: String, $first: Int!, $offset: Int) {
+    customers(search: $search, first: $first, offset: $offset) { items { ${FIELDS} } total }
   }
 `;
 const CUSTOMER = /* GraphQL */ `query ($id: ID!) { customer(id: $id) { ${FIELDS} } }`;
@@ -117,8 +117,9 @@ describe('customers', () => {
 
     const first = await run<CustomerPage>(CUSTOMERS, { first: 2 });
     expect(first.data?.customers.items.map((c) => c.name)).toEqual(['Chausiku', 'Baraka']);
-    const second = await run<CustomerPage>(CUSTOMERS, { first: 2, after: first.data?.customers.nextCursor });
-    expect(second.data?.customers).toEqual({ items: [expect.objectContaining({ name: 'Asha' })], nextCursor: null });
+    expect(first.data?.customers.total).toBe(3);
+    const second = await run<CustomerPage>(CUSTOMERS, { first: 2, offset: 2 });
+    expect(second.data?.customers).toEqual({ items: [expect.objectContaining({ name: 'Asha' })], total: 3 });
   });
 });
 

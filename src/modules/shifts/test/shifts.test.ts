@@ -26,7 +26,7 @@ const CLOSE = /* GraphQL */ `
   mutation ($id: ID!, $input: CloseShiftInput!) { closeShift(id: $id, input: $input) { ${SHIFT_FIELDS} } }
 `;
 const SHIFTS = /* GraphQL */ `
-  query ($filter: ShiftFilter) { shifts(filter: $filter, first: 10) { items { id userName status } nextCursor } }
+  query ($filter: ShiftFilter) { shifts(filter: $filter, first: 10) { items { id userName status } total } }
 `;
 const SHIFT = /* GraphQL */ `query ($id: ID!) { shift(id: $id) { id } }`;
 const SHIFT_BY_ID = /* GraphQL */ `query ($id: ID!) { shift(id: $id) { ${SHIFT_FIELDS} } }`;

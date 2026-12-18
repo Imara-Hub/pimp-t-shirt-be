@@ -156,7 +156,8 @@ type PrintOrder {
 
 type PrintOrderPage {
   items: [PrintOrder!]!
-  nextCursor: ID
+  "How many match, over every page."
+  total: Int!
 }
 
 "The price an order would have. Nothing is saved."
@@ -272,7 +273,7 @@ extend type Customer {
 type Query {
   quotePrintOrder(input: PrintOrderQuoteInput!): PrintOrderQuote!
   "Newest first."
-  printOrders(filter: PrintOrderFilter, first: Int! = 50, after: ID): PrintOrderPage!
+  printOrders(filter: PrintOrderFilter, first: Int! = 50, offset: Int! = 0): PrintOrderPage!
   printOrder(id: ID!): PrintOrder!
   "Open orders for the workshop: rush first, then the earliest due."
   printJobs(filter: PrintJobFilter): [PrintJob!]!

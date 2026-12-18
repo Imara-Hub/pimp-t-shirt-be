@@ -117,8 +117,8 @@ export type AuditLogPage = {
   __typename?: 'AuditLogPage';
   /** Newest first. */
   items: Array<AuditLogEntry>;
-  /** Pass as `after` to get the next page; null on the last page. */
-  nextCursor?: Maybe<Scalars['ID']['output']>;
+  /** How many match, over every page. */
+  total: Scalars['Int']['output'];
 };
 
 export type AuthPayload = {
@@ -219,8 +219,8 @@ export type Customer = {
 export type CustomerPage = {
   __typename?: 'CustomerPage';
   items: Array<Customer>;
-  /** Pass as `after` for the next page; null on the last page. */
-  nextCursor?: Maybe<Scalars['ID']['output']>;
+  /** How many match, over every page. */
+  total: Scalars['Int']['output'];
 };
 
 export type DbStatus =
@@ -607,7 +607,8 @@ export type PrintOrderLine = {
 export type PrintOrderPage = {
   __typename?: 'PrintOrderPage';
   items: Array<PrintOrder>;
-  nextCursor?: Maybe<Scalars['ID']['output']>;
+  /** How many match, over every page. */
+  total: Scalars['Int']['output'];
 };
 
 /** The price an order would have. Nothing is saved. */
@@ -619,7 +620,7 @@ export type PrintOrderQuote = {
 };
 
 export type PrintOrderQuoteInput = {
-  /** Below 50 needs the Owner or a Manager. */
+  /** Share of the total taken up front: 50 unless agreed otherwise with the customer. */
   depositPercent?: Scalars['Int']['input'];
   /** Each position once. Tells the workshop where the designs go; does not change the price. */
   placements: Array<PrintPlacementInput>;
@@ -742,6 +743,8 @@ export type Query = {
   sale: Sale;
   /** Newest first. Owner and Manager see every sale; a Cashier sees their own. */
   sales: SalePage;
+  /** The sales that `sales` would list with the same filter, added up over every page. */
+  salesSummary: SalesSummary;
   /** Public. */
   setupStatus: SetupStatus;
   /** Owner and Manager: any shift. Cashier: their own. */
@@ -760,9 +763,9 @@ export type Query = {
 
 
 export type QueryAuditLogArgs = {
-  after?: InputMaybe<Scalars['ID']['input']>;
   filter?: InputMaybe<AuditLogFilter>;
-  first?: InputMaybe<Scalars['Int']['input']>;
+  first?: Scalars['Int']['input'];
+  offset?: Scalars['Int']['input'];
 };
 
 
@@ -772,8 +775,8 @@ export type QueryCustomerArgs = {
 
 
 export type QueryCustomersArgs = {
-  after?: InputMaybe<Scalars['ID']['input']>;
   first?: Scalars['Int']['input'];
+  offset?: Scalars['Int']['input'];
   search?: InputMaybe<Scalars['String']['input']>;
 };
 
@@ -794,9 +797,9 @@ export type QueryPrintOrderArgs = {
 
 
 export type QueryPrintOrdersArgs = {
-  after?: InputMaybe<Scalars['ID']['input']>;
   filter?: InputMaybe<PrintOrderFilter>;
   first?: Scalars['Int']['input'];
+  offset?: Scalars['Int']['input'];
 };
 
 
@@ -828,9 +831,14 @@ export type QuerySaleArgs = {
 
 
 export type QuerySalesArgs = {
-  after?: InputMaybe<Scalars['ID']['input']>;
   filter?: InputMaybe<SaleFilter>;
   first?: Scalars['Int']['input'];
+  offset?: Scalars['Int']['input'];
+};
+
+
+export type QuerySalesSummaryArgs = {
+  filter?: InputMaybe<SaleFilter>;
 };
 
 
@@ -840,9 +848,9 @@ export type QueryShiftArgs = {
 
 
 export type QueryShiftsArgs = {
-  after?: InputMaybe<Scalars['ID']['input']>;
   filter?: InputMaybe<ShiftFilter>;
   first?: Scalars['Int']['input'];
+  offset?: Scalars['Int']['input'];
 };
 
 
@@ -853,9 +861,9 @@ export type QueryStockArgs = {
 
 
 export type QueryStockMovementsArgs = {
-  after?: InputMaybe<Scalars['ID']['input']>;
   filter?: InputMaybe<StockMovementFilter>;
-  first?: InputMaybe<Scalars['Int']['input']>;
+  first?: Scalars['Int']['input'];
+  offset?: Scalars['Int']['input'];
 };
 
 /** A delivery of one colour of one product. Typing the colour differently later still finds it: 'navy blue' = 'Navy Blue'. */
@@ -985,7 +993,8 @@ export type SaleLineInput = {
 export type SalePage = {
   __typename?: 'SalePage';
   items: Array<Sale>;
-  nextCursor?: Maybe<Scalars['ID']['output']>;
+  /** How many match, over every page. */
+  total: Scalars['Int']['output'];
 };
 
 export type SaleRefund = {
@@ -998,6 +1007,20 @@ export type SaleRefund = {
 export type SaleStatus =
   | 'COMPLETED'
   | 'REFUNDED';
+
+/** What the sales matching a filter add up to, refunded ones apart. */
+export type SalesSummary = {
+  __typename?: 'SalesSummary';
+  /** Sales that were not refunded. */
+  completedCount: Scalars['Int']['output'];
+  /** What they took. */
+  completedTotal: Scalars['Money']['output'];
+  refundedCount: Scalars['Int']['output'];
+  /** What the refunded sales had taken, all paid back. */
+  refundedTotal: Scalars['Money']['output'];
+  /** Shirts in them. */
+  shirtsSold: Scalars['Int']['output'];
+};
 
 export type SetupStatus = {
   __typename?: 'SetupStatus';
@@ -1040,7 +1063,8 @@ export type ShiftFilter = {
 export type ShiftPage = {
   __typename?: 'ShiftPage';
   items: Array<Shift>;
-  nextCursor?: Maybe<Scalars['ID']['output']>;
+  /** How many match, over every page. */
+  total: Scalars['Int']['output'];
 };
 
 export type ShiftStatus =
@@ -1121,8 +1145,8 @@ export type StockMovementPage = {
   __typename?: 'StockMovementPage';
   /** Newest first. */
   items: Array<StockMovement>;
-  /** Pass as `after` to get the next page; null on the last page. */
-  nextCursor?: Maybe<Scalars['ID']['output']>;
+  /** How many match, over every page. */
+  total: Scalars['Int']['output'];
 };
 
 /** Why stock changed. */
@@ -1378,6 +1402,7 @@ export type ResolversTypes = {
   SalePage: ResolverTypeWrapper<Omit<SalePage, 'items'> & { items: Array<ResolversTypes['Sale']> }>;
   SaleRefund: ResolverTypeWrapper<SaleRefund>;
   SaleStatus: SaleStatus;
+  SalesSummary: ResolverTypeWrapper<SalesSummary>;
   SetupStatus: ResolverTypeWrapper<SetupStatus>;
   Shift: ResolverTypeWrapper<ShiftDoc>;
   ShiftFilter: ShiftFilter;
@@ -1469,6 +1494,7 @@ export type ResolversParentTypes = {
   SaleLineInput: SaleLineInput;
   SalePage: Omit<SalePage, 'items'> & { items: Array<ResolversParentTypes['Sale']> };
   SaleRefund: SaleRefund;
+  SalesSummary: SalesSummary;
   SetupStatus: SetupStatus;
   Shift: ShiftDoc;
   ShiftFilter: ShiftFilter;
@@ -1511,7 +1537,7 @@ export type AuditLogEntryResolvers<ContextType = GraphQLContext, ParentType exte
 
 export type AuditLogPageResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['AuditLogPage'] = ResolversParentTypes['AuditLogPage']> = {
   items?: Resolver<Array<ResolversTypes['AuditLogEntry']>, ParentType, ContextType>;
-  nextCursor?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
+  total?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
 };
 
 export type AuthPayloadResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['AuthPayload'] = ResolversParentTypes['AuthPayload']> = {
@@ -1532,7 +1558,7 @@ export type CustomerResolvers<ContextType = GraphQLContext, ParentType extends R
 
 export type CustomerPageResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['CustomerPage'] = ResolversParentTypes['CustomerPage']> = {
   items?: Resolver<Array<ResolversTypes['Customer']>, ParentType, ContextType>;
-  nextCursor?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
+  total?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
 };
 
 export interface DateTimeScalarConfig extends GraphQLScalarTypeConfig<ResolversTypes['DateTime'], any> {
@@ -1684,7 +1710,7 @@ export type PrintOrderLineResolvers<ContextType = GraphQLContext, ParentType ext
 
 export type PrintOrderPageResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['PrintOrderPage'] = ResolversParentTypes['PrintOrderPage']> = {
   items?: Resolver<Array<ResolversTypes['PrintOrder']>, ParentType, ContextType>;
-  nextCursor?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
+  total?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
 };
 
 export type PrintOrderQuoteResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['PrintOrderQuote'] = ResolversParentTypes['PrintOrderQuote']> = {
@@ -1724,9 +1750,9 @@ export type ProductResolvers<ContextType = GraphQLContext, ParentType extends Re
 };
 
 export type QueryResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['Query'] = ResolversParentTypes['Query']> = {
-  auditLog?: Resolver<ResolversTypes['AuditLogPage'], ParentType, ContextType, RequireFields<QueryAuditLogArgs, 'first'>>;
+  auditLog?: Resolver<ResolversTypes['AuditLogPage'], ParentType, ContextType, RequireFields<QueryAuditLogArgs, 'first' | 'offset'>>;
   customer?: Resolver<ResolversTypes['Customer'], ParentType, ContextType, RequireFields<QueryCustomerArgs, 'id'>>;
-  customers?: Resolver<ResolversTypes['CustomerPage'], ParentType, ContextType, RequireFields<QueryCustomersArgs, 'first'>>;
+  customers?: Resolver<ResolversTypes['CustomerPage'], ParentType, ContextType, RequireFields<QueryCustomersArgs, 'first' | 'offset'>>;
   health?: Resolver<ResolversTypes['Health'], ParentType, ContextType>;
   lowStock?: Resolver<Array<ResolversTypes['Variant']>, ParentType, ContextType>;
   me?: Resolver<ResolversTypes['User'], ParentType, ContextType>;
@@ -1735,18 +1761,19 @@ export type QueryResolvers<ContextType = GraphQLContext, ParentType extends Reso
   printJob?: Resolver<ResolversTypes['PrintJob'], ParentType, ContextType, RequireFields<QueryPrintJobArgs, 'id'>>;
   printJobs?: Resolver<Array<ResolversTypes['PrintJob']>, ParentType, ContextType, Partial<QueryPrintJobsArgs>>;
   printOrder?: Resolver<ResolversTypes['PrintOrder'], ParentType, ContextType, RequireFields<QueryPrintOrderArgs, 'id'>>;
-  printOrders?: Resolver<ResolversTypes['PrintOrderPage'], ParentType, ContextType, RequireFields<QueryPrintOrdersArgs, 'first'>>;
+  printOrders?: Resolver<ResolversTypes['PrintOrderPage'], ParentType, ContextType, RequireFields<QueryPrintOrdersArgs, 'first' | 'offset'>>;
   product?: Resolver<ResolversTypes['Product'], ParentType, ContextType, RequireFields<QueryProductArgs, 'id'>>;
   products?: Resolver<Array<ResolversTypes['Product']>, ParentType, ContextType, RequireFields<QueryProductsArgs, 'includeInactive'>>;
   quotePrintOrder?: Resolver<ResolversTypes['PrintOrderQuote'], ParentType, ContextType, RequireFields<QueryQuotePrintOrderArgs, 'input'>>;
   report?: Resolver<ResolversTypes['Report'], ParentType, ContextType, RequireFields<QueryReportArgs, 'input'>>;
   sale?: Resolver<ResolversTypes['Sale'], ParentType, ContextType, RequireFields<QuerySaleArgs, 'id'>>;
-  sales?: Resolver<ResolversTypes['SalePage'], ParentType, ContextType, RequireFields<QuerySalesArgs, 'first'>>;
+  sales?: Resolver<ResolversTypes['SalePage'], ParentType, ContextType, RequireFields<QuerySalesArgs, 'first' | 'offset'>>;
+  salesSummary?: Resolver<ResolversTypes['SalesSummary'], ParentType, ContextType, Partial<QuerySalesSummaryArgs>>;
   setupStatus?: Resolver<ResolversTypes['SetupStatus'], ParentType, ContextType>;
   shift?: Resolver<ResolversTypes['Shift'], ParentType, ContextType, RequireFields<QueryShiftArgs, 'id'>>;
-  shifts?: Resolver<ResolversTypes['ShiftPage'], ParentType, ContextType, RequireFields<QueryShiftsArgs, 'first'>>;
+  shifts?: Resolver<ResolversTypes['ShiftPage'], ParentType, ContextType, RequireFields<QueryShiftsArgs, 'first' | 'offset'>>;
   stock?: Resolver<Array<ResolversTypes['Variant']>, ParentType, ContextType, Partial<QueryStockArgs>>;
-  stockMovements?: Resolver<ResolversTypes['StockMovementPage'], ParentType, ContextType, RequireFields<QueryStockMovementsArgs, 'first'>>;
+  stockMovements?: Resolver<ResolversTypes['StockMovementPage'], ParentType, ContextType, RequireFields<QueryStockMovementsArgs, 'first' | 'offset'>>;
   uploadsEnabled?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   users?: Resolver<Array<ResolversTypes['User']>, ParentType, ContextType>;
 };
@@ -1815,13 +1842,21 @@ export type SaleLineResolvers<ContextType = GraphQLContext, ParentType extends R
 
 export type SalePageResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['SalePage'] = ResolversParentTypes['SalePage']> = {
   items?: Resolver<Array<ResolversTypes['Sale']>, ParentType, ContextType>;
-  nextCursor?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
+  total?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
 };
 
 export type SaleRefundResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['SaleRefund'] = ResolversParentTypes['SaleRefund']> = {
   actorName?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   reason?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   refundedAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
+};
+
+export type SalesSummaryResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['SalesSummary'] = ResolversParentTypes['SalesSummary']> = {
+  completedCount?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  completedTotal?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+  refundedCount?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  refundedTotal?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+  shirtsSold?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
 };
 
 export type SetupStatusResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['SetupStatus'] = ResolversParentTypes['SetupStatus']> = {
@@ -1847,7 +1882,7 @@ export type ShiftResolvers<ContextType = GraphQLContext, ParentType extends Reso
 
 export type ShiftPageResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['ShiftPage'] = ResolversParentTypes['ShiftPage']> = {
   items?: Resolver<Array<ResolversTypes['Shift']>, ParentType, ContextType>;
-  nextCursor?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
+  total?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
 };
 
 export type SignedUploadResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['SignedUpload'] = ResolversParentTypes['SignedUpload']> = {
@@ -1880,7 +1915,7 @@ export type StockMovementResolvers<ContextType = GraphQLContext, ParentType exte
 
 export type StockMovementPageResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['StockMovementPage'] = ResolversParentTypes['StockMovementPage']> = {
   items?: Resolver<Array<ResolversTypes['StockMovement']>, ParentType, ContextType>;
-  nextCursor?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
+  total?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
 };
 
 export type StockSummaryResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['StockSummary'] = ResolversParentTypes['StockSummary']> = {
@@ -1958,6 +1993,7 @@ export type Resolvers<ContextType = GraphQLContext> = {
   SaleLine?: SaleLineResolvers<ContextType>;
   SalePage?: SalePageResolvers<ContextType>;
   SaleRefund?: SaleRefundResolvers<ContextType>;
+  SalesSummary?: SalesSummaryResolvers<ContextType>;
   SetupStatus?: SetupStatusResolvers<ContextType>;
   Shift?: ShiftResolvers<ContextType>;
   ShiftPage?: ShiftPageResolvers<ContextType>;

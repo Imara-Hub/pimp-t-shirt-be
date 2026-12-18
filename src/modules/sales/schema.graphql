@@ -48,7 +48,21 @@ type Sale {
 
 type SalePage {
   items: [Sale!]!
-  nextCursor: ID
+  "How many match, over every page."
+  total: Int!
+}
+
+"What the sales matching a filter add up to, refunded ones apart."
+type SalesSummary {
+  "Sales that were not refunded."
+  completedCount: Int!
+  "What they took."
+  completedTotal: Money!
+  "Shirts in them."
+  shirtsSold: Int!
+  refundedCount: Int!
+  "What the refunded sales had taken, all paid back."
+  refundedTotal: Money!
 }
 
 input SaleLineInput {
@@ -90,7 +104,9 @@ input SaleFilter {
 
 type Query {
   "Newest first. Owner and Manager see every sale; a Cashier sees their own."
-  sales(filter: SaleFilter, first: Int! = 50, after: ID): SalePage!
+  sales(filter: SaleFilter, first: Int! = 50, offset: Int! = 0): SalePage!
+  "The sales that `sales` would list with the same filter, added up over every page."
+  salesSummary(filter: SaleFilter): SalesSummary!
   "Owner and Manager: any sale. Cashier: their own."
   sale(id: ID!): Sale!
 }
