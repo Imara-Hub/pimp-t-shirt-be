@@ -48,9 +48,11 @@ Owner then creates the other staff with `createUser`.
 
 ## Limits
 
-- **Logins:** 10 tries a minute per connecting address, on top of locking an account for 15 minutes after 5 wrong
-  PINs. The address is the socket's, never `X-Forwarded-For` (the Next.js rewrite passes on whatever the browser
-  sent), so behind the Next.js app all logins share the one limit. The count lives in memory and resets on restart.
+- **Logins:** an address that gets the phone number or PIN wrong 10 times in a minute waits out the minute; right
+  PINs are never counted, so staff logging in normally are never held up. On top of that, an account locks for 15
+  minutes after 5 wrong PINs in a row (the Owner can unlock it at once by setting a new PIN on the Staff page).
+  The address is the connecting socket's unless `TRUST_PROXY=true` (see Deploying), so without it every device
+  behind the Next.js app shares one address. The count lives in memory and resets on restart.
 - **Query depth:** operations nested more than 8 fields deep are refused; introspection is not counted.
 
 ## Deploying
@@ -64,7 +66,11 @@ Owner then creates the other staff with `createUser`.
 3. **Frontend (pimp-fr):** `API_URL` is read when the app is **built**, so build it with the backend's address,
    e.g. `API_URL=http://127.0.0.1:4000 yarn build`, then `yarn start`. The browser only talks to the Next.js app,
    which passes `/graphql` on to the backend, so the backend port need not be open to the outside.
-4. **HTTPS** in front of the Next.js app (e.g. Caddy or nginx), since PINs and tokens cross the network.
+4. **HTTPS** in front of the Next.js app (e.g. Caddy or nginx), since PINs and tokens cross the network. Make that
+   proxy write the device's address into `X-Forwarded-For` (Caddy's `reverse_proxy` does by default; in nginx,
+   `proxy_set_header X-Forwarded-For $remote_addr;`), and set `TRUST_PROXY=true` in the backend's `.env`. The login
+   limit then holds back only the device getting PINs wrong, not the whole shop. Leave it unset without such a
+   proxy: a browser could then claim any address.
 5. **Backups** of the MongoDB database: it holds every sale, payment and stock change.
 
 ## Owner forgot their PIN

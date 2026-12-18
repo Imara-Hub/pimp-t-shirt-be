@@ -1,5 +1,5 @@
 /**
- * Counts attempts per key (e.g. a client address) in fixed windows, in memory. Enough for one server
+ * Counts events per key (e.g. a client address) in fixed windows, in memory. Enough for one server
  * process; a restart forgets the counts, which only ever lets someone in sooner.
  */
 export class RateLimiter {
@@ -12,16 +12,18 @@ export class RateLimiter {
     this.windowMs = windowMs;
   }
 
-  /** Records one attempt; false when the key has used up its attempts for this window. */
-  take(key: string, now = Date.now()): boolean {
+  /** True when the key has already used up its events for this window. */
+  isBlocked(key: string, now = Date.now()): boolean {
+    this.forgetExpired(now);
+    return (this.windows.get(key)?.count ?? 0) >= this.limit;
+  }
+
+  /** Records one event for the key. */
+  record(key: string, now = Date.now()): void {
     this.forgetExpired(now);
     const window = this.windows.get(key);
-    if (!window) {
-      this.windows.set(key, { count: 1, resetAt: now + this.windowMs });
-      return true;
-    }
-    window.count += 1;
-    return window.count <= this.limit;
+    if (window) window.count += 1;
+    else this.windows.set(key, { count: 1, resetAt: now + this.windowMs });
   }
 
   /** Keeps the map from growing with every address ever seen. */

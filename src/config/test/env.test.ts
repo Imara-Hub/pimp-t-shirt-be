@@ -8,7 +8,7 @@ const valid = {
 
 describe('parseEnv', () => {
   it('applies defaults', () => {
-    expect(parseEnv(valid)).toEqual({ ...valid, NODE_ENV: 'development', PORT: 4000 });
+    expect(parseEnv(valid)).toEqual({ ...valid, NODE_ENV: 'development', PORT: 4000, TRUST_PROXY: false });
   });
 
   it('treats empty values as not set, so defaults apply', () => {
@@ -16,7 +16,14 @@ describe('parseEnv', () => {
       ...valid,
       NODE_ENV: 'development',
       PORT: 4000,
+      TRUST_PROXY: false,
     });
+  });
+
+  it('reads TRUST_PROXY as true or false', () => {
+    expect(parseEnv({ ...valid, TRUST_PROXY: 'true' }).TRUST_PROXY).toBe(true);
+    expect(parseEnv({ ...valid, TRUST_PROXY: 'false' }).TRUST_PROXY).toBe(false);
+    expect(() => parseEnv({ ...valid, TRUST_PROXY: 'maybe' })).toThrow('TRUST_PROXY');
   });
 
   it('reports an empty required value as missing', () => {

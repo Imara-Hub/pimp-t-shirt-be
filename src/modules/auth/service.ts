@@ -58,13 +58,24 @@ export async function signUpOwner(input: unknown): Promise<LoginResult> {
   }
 }
 
-/** Login tries per client address per minute, on top of the per-account lock. */
-export const LOGINS_PER_MINUTE = 10;
-const loginLimiter = new RateLimiter(LOGINS_PER_MINUTE, 60_000);
+/**
+ * Wrong logins per client address per minute, on top of the per-account lock. Only failures count, so staff who
+ * type the right PIN never use it up; an address that keeps getting it wrong waits out the minute.
+ */
+export const FAILED_LOGINS_PER_MINUTE = 10;
+const failedLogins = new RateLimiter(FAILED_LOGINS_PER_MINUTE, 60_000);
 
-/** Counts a login try from this address; throws once it has had too many this minute. */
-export function limitLoginAttempts(clientAddress: string): void {
-  if (!loginLimiter.take(clientAddress)) throw appError(ErrorCode.RATE_LIMITED, 'Too many attempts, try again in a minute.');
+/** Logs in from `clientAddress`, refusing an address that has had too many wrong logins this minute. */
+export async function loginFrom(input: unknown, clientAddress: string): Promise<LoginResult> {
+  if (failedLogins.isBlocked(clientAddress)) {
+    throw appError(ErrorCode.RATE_LIMITED, 'Too many attempts, try again in a minute.');
+  }
+  try {
+    return await login(input);
+  } catch (error) {
+    failedLogins.record(clientAddress);
+    throw error;
+  }
 }
 
 export async function login(input: unknown): Promise<LoginResult> {

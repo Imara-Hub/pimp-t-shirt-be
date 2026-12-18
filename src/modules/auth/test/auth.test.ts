@@ -142,21 +142,27 @@ describe('login', () => {
 });
 
 describe('login rate limit', () => {
-  it('refuses an address after 10 tries in a minute, whoever it tries, while others still get in', async () => {
-    await createTestUser('CASHIER', { phone: PHONE, pin: PIN });
-    const attempt = (pin: string, clientAddress: string) =>
-      execute<LoginData>(LOGIN, { variables: { input: { phone: PHONE, pin } }, clientAddress });
-    // Wrong PINs at first lock the account after 5, so this address goes on to try an unknown number.
-    const tries = [];
-    for (let i = 0; i < 10; i += 1) {
-      tries.push(await execute(LOGIN, { variables: { input: { phone: '0754999000', pin: '0000' } }, clientAddress: '10.0.0.7' }));
-    }
-    expect(tries.every((result) => errorCode(result) === 'UNAUTHENTICATED')).toBe(true);
+  const attempt = (phone: string, pin: string, clientAddress: string) =>
+    execute<LoginData>(LOGIN, { variables: { input: { phone, pin } }, clientAddress });
 
-    const blocked = await attempt(PIN, '10.0.0.7');
+  it('never counts right PINs, so staff sharing one address keep getting in', async () => {
+    await createTestUser('CASHIER', { phone: PHONE, pin: PIN });
+    for (let i = 0; i < 15; i += 1) {
+      expect((await attempt(PHONE, PIN, '10.0.0.5')).data?.login.user.phone).toBe('+255712345678');
+    }
+  });
+
+  it('refuses an address after 10 wrong logins in a minute, while other addresses still get in', async () => {
+    await createTestUser('CASHIER', { phone: PHONE, pin: PIN });
+    // An unknown number, so the cashier's own account is not locked by the wrong tries.
+    const wrong = [];
+    for (let i = 0; i < 10; i += 1) wrong.push(await attempt('0754999000', '0000', '10.0.0.7'));
+    expect(wrong.every((result) => errorCode(result) === 'UNAUTHENTICATED')).toBe(true);
+
+    const blocked = await attempt(PHONE, PIN, '10.0.0.7');
     expect(errorCode(blocked)).toBe('RATE_LIMITED');
     expect(blocked.errors?.[0]?.message).toBe('Too many attempts, try again in a minute.');
-    expect((await attempt(PIN, '10.0.0.8')).data?.login.user.phone).toBe('+255712345678');
+    expect((await attempt(PHONE, PIN, '10.0.0.8')).data?.login.user.phone).toBe('+255712345678');
   });
 });
 
