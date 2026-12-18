@@ -141,15 +141,19 @@ const SHIFTED_COLLECTIONS = [
   'auditlogs',
 ];
 
-/** Moves every date at or after `since` back by `by` milliseconds, inside documents and their lists. */
-function moveDates(value: unknown, since: number, by: number): { value: unknown; moved: boolean } {
+/**
+ * Moves every date written between `since` and `until` back by `by` milliseconds, inside documents and their lists.
+ * Dates in the future (a due date) are left alone, so later steps do not move them again.
+ */
+function moveDates(value: unknown, since: number, until: number, by: number): { value: unknown; moved: boolean } {
   if (value instanceof Date) {
-    return value.getTime() >= since ? { value: new Date(value.getTime() - by), moved: true } : { value, moved: false };
+    const time = value.getTime();
+    return time >= since && time <= until ? { value: new Date(time - by), moved: true } : { value, moved: false };
   }
   if (Array.isArray(value)) {
     let moved = false;
     const items = value.map((item) => {
-      const result = moveDates(item, since, by);
+      const result = moveDates(item, since, until, by);
       moved ||= result.moved;
       return result.value;
     });
@@ -158,7 +162,7 @@ function moveDates(value: unknown, since: number, by: number): { value: unknown;
   if (value && typeof value === 'object' && value.constructor === Object) {
     let moved = false;
     const entries = Object.entries(value).map(([key, item]) => {
-      const result = moveDates(item, since, by);
+      const result = moveDates(item, since, until, by);
       moved ||= result.moved;
       return [key, result.value] as const;
     });
@@ -171,12 +175,13 @@ function moveDates(value: unknown, since: number, by: number): { value: unknown;
 async function at<T>(when: Date, action: () => Promise<T>): Promise<T> {
   const since = Date.now();
   const result = await action();
+  const until = Date.now();
   const by = since - when.getTime();
   const db = need(mongoose.connection.db, 'database');
   for (const name of SHIFTED_COLLECTIONS) {
     const collection = db.collection(name);
     for await (const doc of collection.find({})) {
-      const { value, moved } = moveDates(doc, since, by);
+      const { value, moved } = moveDates(doc, since, until, by);
       if (moved) await collection.replaceOne({ _id: doc._id }, value as typeof doc);
     }
   }
@@ -378,12 +383,14 @@ function orderSteps(shop: Shop, plan: PlannedOrder, index: number): Step[] {
             colour: plan.colour,
             notes: plan.notes,
             designUrl: null,
-            // Validated against the real clock, then moved back with everything else.
-            dueDate: new Date(Date.now() + plan.dueInDays * DAY + 6 * HOUR),
+            // Must be in the future for the real clock; set to the planned day just below.
+            dueDate: new Date(Date.now() + DAY),
             payments: [payWith(plan.payBy, depositDue)],
           },
           spec.depositPercent < 50,
         );
+        // Due at 6 pm, `dueInDays` shop days after the order was taken.
+        await PrintOrderModel.updateOne({ _id: order._id }, { dueDate: shopTime(plan.day - plan.dueInDays, 18) });
       },
     },
   ];
