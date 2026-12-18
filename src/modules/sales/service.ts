@@ -18,7 +18,7 @@ import { clientRequestIdSchema, paymentsSchema, sumAmounts } from '../../shared/
 import { quantitySchema } from '../../shared/schemas/quantity.ts';
 import { ProductModel } from '../catalogue/model.ts';
 import { CustomerModel } from '../customers/model.ts';
-import { chargeOpenShift } from '../shifts/service.ts';
+import { chargeShift, refundThroughShift } from '../shifts/service.ts';
 import { VariantModel } from '../stock/model.ts';
 import { applyStockMovement } from '../stock/service.ts';
 import type { UserDoc } from '../users/model.ts';
@@ -68,7 +68,7 @@ export async function createSale(actor: UserDoc, input: unknown): Promise<SaleDo
           throw notFound('Customer');
         }
         const payments: PaymentRecord[] = data.payments;
-        const shift = await chargeOpenShift(session, actor, payments, 'SALE');
+        const shift = await chargeShift(session, actor, payments, 'SALE');
         const number = await nextNumber('sale', 'S', session);
         for (const line of lines) {
           await applyStockMovement(session, {
@@ -134,15 +134,15 @@ async function priceLines(quantities: Map<string, number>, session: mongoose.Cli
 }
 
 /**
- * Takes the whole sale back: shirts return to the shelf and the money is paid out of the refunder's open shift,
- * by the same methods it came in. Audited with the reason.
+ * Takes the whole sale back: shirts return to the shelf and the money is paid out of the drawer of the cashier who
+ * made the sale, by the same methods it came in (see refundThroughShift). Audited with the reason.
  */
 export async function refundSale(actor: UserDoc, id: string, input: unknown): Promise<SaleDoc> {
   const { reason } = parseInput(refundSaleSchema, input);
   return mongoose.connection.transaction(async (session) => {
     const sale = await findByIdOrThrow(SaleModel, id, 'Sale', session);
     if (sale.status !== 'COMPLETED') throw appError(ErrorCode.BAD_USER_INPUT, `${sale.number} is already refunded.`);
-    const shift = await chargeOpenShift(session, actor, sale.payments, 'REFUND');
+    const shift = await refundThroughShift(session, sale.cashierId, sale.payments);
     for (const line of sale.lines) {
       await applyStockMovement(session, {
         variantId: line.variantId.toString(),
@@ -153,7 +153,7 @@ export async function refundSale(actor: UserDoc, id: string, input: unknown): Pr
       });
     }
     sale.status = 'REFUNDED';
-    sale.refund = { reason, actorId: actor._id, actorName: actor.name, shiftId: shift._id, refundedAt: new Date() };
+    sale.refund = { reason, actorId: actor._id, actorName: actor.name, shiftId: shift?._id ?? null, refundedAt: new Date() };
     // Saving a changed sale in the transaction makes a second refund racing this one conflict and retry,
     // when it sees REFUNDED and stops.
     await sale.save({ session });

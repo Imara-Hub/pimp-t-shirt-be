@@ -26,7 +26,7 @@ import { ProductModel, type ProductDoc } from '../catalogue/model.ts';
 import { getPricingSettings } from '../catalogue/service.ts';
 import { CustomerModel } from '../customers/model.ts';
 import type { PaymentRecord } from '../sales/model.ts';
-import { chargeOpenShift } from '../shifts/service.ts';
+import { chargeShift, refundThroughShift } from '../shifts/service.ts';
 import { VariantModel } from '../stock/model.ts';
 import { applyStockMovement } from '../stock/service.ts';
 import { colourKey, tidyColour } from '../stock/sku.ts';
@@ -109,16 +109,6 @@ export interface Quote {
   depositDue: number;
 }
 
-/** Below this share up front, only the Owner or a Manager may take the order. */
-function checkDeposit(spec: Spec, canLowerDeposit: boolean): void {
-  if (spec.depositPercent < DEFAULT_DEPOSIT_PERCENT && !canLowerDeposit) {
-    throw fieldError(
-      'depositPercent',
-      `Only the Owner or a Manager can take less than ${DEFAULT_DEPOSIT_PERCENT}% up front.`,
-    );
-  }
-}
-
 /**
  * Prices an order: each shirt at its catalogue price, the DTF sheets the designs fill at the fixed sheet price, and
  * the design fee and, for rush, the rush fee as lines of their own. Where the designs go does not change the price.
@@ -148,31 +138,24 @@ async function priceSpec(spec: Spec, session?: ClientSession): Promise<Quote> {
 }
 
 /** The price and deposit the order would have, for the screen while it is being filled in. Nothing is saved. */
-export async function quotePrintOrder(input: unknown, canLowerDeposit: boolean): Promise<Quote> {
-  const spec = parseInput(specSchema, input);
-  checkDeposit(spec, canLowerDeposit);
-  return priceSpec(spec);
+export async function quotePrintOrder(input: unknown): Promise<Quote> {
+  return priceSpec(parseInput(specSchema, input));
 }
 
 /**
  * Takes a print order. In one transaction: the price from the catalogue, at least the deposit through the person's
- * open shift (no shift needed when nothing is paid), the shirts reserved so they cannot be sold, and the P- number.
+ * shift for today, the shirts reserved so they cannot be sold, and the P- number.
  * Idempotent on clientRequestId, like createSale.
  */
-export async function createPrintOrder(actor: UserDoc, input: unknown, canLowerDeposit: boolean): Promise<PrintOrderDoc> {
+export async function createPrintOrder(actor: UserDoc, input: unknown): Promise<PrintOrderDoc> {
   const data = parseInput(createPrintOrderSchema, input);
   return runOncePerRequest(
     () => findRequestRetry(PrintOrderModel, data.clientRequestId, { field: 'createdById', actor }),
-    () => takeOrder(actor, data, canLowerDeposit),
+    () => takeOrder(actor, data),
   );
 }
 
-async function takeOrder(
-  actor: UserDoc,
-  data: z.output<typeof createPrintOrderSchema>,
-  canLowerDeposit: boolean,
-): Promise<PrintOrderDoc> {
-  checkDeposit(data, canLowerDeposit);
+async function takeOrder(actor: UserDoc, data: z.output<typeof createPrintOrderSchema>): Promise<PrintOrderDoc> {
   if (data.dueDate.getTime() <= Date.now()) throw fieldError('dueDate', 'must be in the future');
   return mongoose.connection.transaction(async (session) => {
     const quote = await priceSpec(data, session);
@@ -244,7 +227,7 @@ async function takeOrder(
   });
 }
 
-/** Charges the payments to the person's open shift and returns them as kept on the order. */
+/** Charges the payments to the person's shift for today and returns them as kept on the order. */
 async function takePayments(
   session: ClientSession,
   actor: UserDoc,
@@ -252,7 +235,7 @@ async function takePayments(
   charge: 'SALE' | 'PAYMENT',
   clientRequestId: string | null = null,
 ): Promise<OrderPaymentRecord[]> {
-  const shift = await chargeOpenShift(session, actor, payments, charge);
+  const shift = await chargeShift(session, actor, payments, charge);
   const paidAt = new Date();
   return payments.map((payment) => ({
     ...payment,
@@ -264,7 +247,7 @@ async function takePayments(
   }));
 }
 
-/** Money toward an open order's balance, through the person's open shift. Never more than is left to pay. */
+/** Money toward an open order's balance, through the person's shift. Never more than is left to pay. */
 export async function addPrintOrderPayment(actor: UserDoc, id: string, input: unknown): Promise<PrintOrderDoc> {
   const { clientRequestId, payments } = parseInput(addPaymentSchema, input);
   return mongoose.connection.transaction(async (session) => {
@@ -324,8 +307,8 @@ export async function collectPrintOrder(actor: UserDoc, id: string, input: unkno
 }
 
 /**
- * Cancels an open order: the shirts are freed for sale and everything paid goes back out of the person's open shift,
- * by the methods it came in. Audited with the reason.
+ * Cancels an open order: the shirts are freed for sale and everything paid goes back, by the methods it came in, out of
+ * the drawer of the cashier who took the last payment (see refundThroughShift). Audited with the reason.
  */
 export async function cancelPrintOrder(actor: UserDoc, id: string, input: unknown): Promise<PrintOrderDoc> {
   const { reason } = parseInput(cancelSchema, input);
@@ -345,7 +328,8 @@ export async function cancelPrintOrder(actor: UserDoc, id: string, input: unknow
       });
     }
     const refunds = totalsByMethod(order.payments);
-    const shift = refunds.length > 0 ? await chargeOpenShift(session, actor, refunds, 'REFUND') : null;
+    const lastPayment = order.payments.at(-1);
+    const shift = lastPayment ? await refundThroughShift(session, lastPayment.cashierId, refunds) : null;
     order.status = 'CANCELLED';
     order.cancellation = {
       reason,

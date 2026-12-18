@@ -8,8 +8,8 @@ const PRODUCES = ['OWNER', 'MANAGER', 'PRINT_OPERATOR'] as const satisfies reado
 
 const SERVES_CUSTOMERS = ['OWNER', 'MANAGER', 'CASHIER'] as const satisfies readonly Role[];
 
-/** The roles that take money: they open shifts and sell. */
-const TAKES_PAYMENT = SERVES_CUSTOMERS;
+/** Only the Cashier takes money: sales, print orders and their payments, each through the Cashier's shift for the day. */
+const TAKES_PAYMENT = ['CASHIER'] as const satisfies readonly Role[];
 
 /** Which roles may run each query and mutation. Every guarded resolver names its entry here. */
 export const PERMISSIONS = {
@@ -41,22 +41,22 @@ export const PERMISSIONS = {
   createCustomer: SERVES_CUSTOMERS,
   updateCustomer: SERVES_CUSTOMERS,
   myShift: TAKES_PAYMENT,
-  openShift: TAKES_PAYMENT,
-  /** Your own shift; closing someone else's needs manageShifts. */
-  closeShift: TAKES_PAYMENT,
-  shift: TAKES_PAYMENT,
-  /** Every shift: the list, and closing a shift someone forgot to close. */
+  startShift: TAKES_PAYMENT,
+  /** Counting the drawer at the end of the day. */
+  closeShift: MANAGERS,
+  shift: SERVES_CUSTOMERS,
+  /** Every shift, not only your own. */
   manageShifts: MANAGERS,
   createSale: TAKES_PAYMENT,
   /** Cashiers see only their own sales. */
-  sales: TAKES_PAYMENT,
-  sale: TAKES_PAYMENT,
+  sales: SERVES_CUSTOMERS,
+  sale: SERVES_CUSTOMERS,
   viewAllSales: MANAGERS,
   refundSale: MANAGERS,
   quotePrintOrder: TAKES_PAYMENT,
-  /** Every print order: anyone at the till may take the balance or hand the order over. */
-  printOrders: TAKES_PAYMENT,
-  printOrder: TAKES_PAYMENT,
+  /** Every print order: any Cashier may take the balance or hand the order over. */
+  printOrders: SERVES_CUSTOMERS,
+  printOrder: SERVES_CUSTOMERS,
   createPrintOrder: TAKES_PAYMENT,
   addPrintOrderPayment: TAKES_PAYMENT,
   collectPrintOrder: TAKES_PAYMENT,
@@ -65,8 +65,6 @@ export const PERMISSIONS = {
   /** Takings, margin, stock value and cash-ups. */
   report: MANAGERS,
   cancelPrintOrder: MANAGERS,
-  /** Taking less than the usual 50% deposit up front. */
-  lowerDeposit: MANAGERS,
   /** The production queue shows no prices, so print operators can use it. */
   printJobs: PRODUCES,
   printJob: PRODUCES,

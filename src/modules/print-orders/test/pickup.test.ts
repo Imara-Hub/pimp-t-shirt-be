@@ -5,7 +5,7 @@ import { createTestUser, type TestUser } from '../../../test/factories.ts';
 import { execute } from '../../../test/graphql.ts';
 import { itEnforcesPermissions } from '../../../test/permissions.ts';
 import { createPrintShop, printOrderInput, type PrintShop } from '../../../test/print-shop.ts';
-import { openTestShift } from '../../../test/shifts.ts';
+import { startTestShift } from '../../../test/shifts.ts';
 import { ShiftModel } from '../../shifts/model.ts';
 import { VariantModel } from '../../stock/model.ts';
 import { PrintOrderModel } from '../model.ts';
@@ -42,7 +42,7 @@ beforeEach(async () => {
   manager = await createTestUser('MANAGER', { name: 'Baraka Mollel' });
   cashier = await createTestUser('CASHIER', { name: 'Asha Juma' });
   shop = await createPrintShop(manager.user);
-  await openTestShift(cashier.token);
+  await startTestShift(cashier.token);
 });
 
 const as = <TData = Record<string, OrderView>>(user: TestUser, query: string, variables?: Record<string, unknown>) =>

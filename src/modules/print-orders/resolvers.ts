@@ -25,7 +25,7 @@ export const printOrdersResolvers: Resolvers = {
   Query: {
     quotePrintOrder: (_parent, { input }, ctx) => {
       requirePermission(ctx, 'quotePrintOrder');
-      return quotePrintOrder(input, hasPermission(ctx, 'lowerDeposit'));
+      return quotePrintOrder(input);
     },
     printOrders: (_parent, args, ctx) => {
       requirePermission(ctx, 'printOrders');
@@ -46,7 +46,7 @@ export const printOrdersResolvers: Resolvers = {
   },
   Mutation: {
     createPrintOrder: (_parent, { input }, ctx) =>
-      createPrintOrder(requirePermission(ctx, 'createPrintOrder'), input, hasPermission(ctx, 'lowerDeposit')),
+      createPrintOrder(requirePermission(ctx, 'createPrintOrder'), input),
     addPrintOrderPayment: (_parent, { id, input }, ctx) =>
       addPrintOrderPayment(requirePermission(ctx, 'addPrintOrderPayment'), id, input),
     cancelPrintOrder: (_parent, { id, input }, ctx) =>

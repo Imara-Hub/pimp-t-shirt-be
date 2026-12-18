@@ -58,6 +58,10 @@ type Report {
   "Net money by payment method; methods not used are left out."
   byMethod: [PaymentTotal!]!
   margin: ReportMargin!
+  "Shirts handed over in the range: till sales not refunded, and the shirts of print orders collected."
+  shirtsSold: Int!
+  "Print orders taken in the range, whatever happened to them since."
+  printOrdersTaken: Int!
   unpaid: UnpaidBalances!
   stock: StockSummary!
   "Shifts closed in the range, oldest first."

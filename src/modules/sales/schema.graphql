@@ -96,8 +96,8 @@ type Query {
 }
 
 type Mutation {
-  "Needs your open shift (NO_OPEN_SHIFT otherwise). Prices come from the catalogue; INSUFFICIENT_STOCK if a shirt ran out."
+  "Cashier, through your shift for today. Prices come from the catalogue; INSUFFICIENT_STOCK if a shirt ran out."
   createSale(input: CreateSaleInput!): Sale!
-  "Owner and Manager. Whole sale: stock goes back and the money is paid out of your open shift by the same methods."
+  "Owner and Manager. Whole sale: stock goes back and the money is paid by the same methods out of the drawer of the cashier who sold it, if their shift for today is open."
   refundSale(id: ID!, input: RefundSaleInput!): Sale!
 }

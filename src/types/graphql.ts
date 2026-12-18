@@ -258,7 +258,7 @@ export type Misprint = {
   reason: Scalars['String']['output'];
   size: Size;
   sku: Scalars['String']['output'];
-  /** Shirt plus print cost of the ruined shirts. Owner and Manager only; null for others. */
+  /** What the ruined shirts cost the shop. Owner and Manager only; null for others. */
   wasteCost?: Maybe<Scalars['Money']['output']>;
 };
 
@@ -270,23 +270,23 @@ export type MovePrintJobInput = {
 
 export type Mutation = {
   __typename?: 'Mutation';
-  /** Pays toward the balance through your open shift. */
+  /** Cashier: pays toward the balance through your shift for today. */
   addPrintOrderPayment: PrintOrder;
   /** Owner or Manager. Fails with INSUFFICIENT_STOCK if it would take more than is available. */
   adjustStock: Variant;
-  /** Owner and Manager, while the job is still WAITING. Frees the shirts and pays everything back out of your open shift. */
+  /** Owner and Manager, while the job is still WAITING. Frees the shirts and pays everything back out of the drawer of the cashier who took the last payment, if their shift for today is open. */
   cancelPrintOrder: PrintOrder;
-  /** Ends a shift with the counted cash. Your own; Owner and Manager can close anyone's forgotten shift. */
+  /** Owner and Manager: ends a shift with the cash counted in the drawer. */
   closeShift: Shift;
   /** Hands a READY order over. Whatever is left to pay must be paid here or before; the shirts leave the shelf as sold. */
   collectPrintOrder: PrintOrder;
   /** Owner, Manager and Cashier. A phone already on file is refused with the customer it belongs to. */
   createCustomer: Customer;
-  /** Reserves the shirts (INSUFFICIENT_STOCK if short). Payments go through your open shift (NO_OPEN_SHIFT otherwise). */
+  /** Reserves the shirts (INSUFFICIENT_STOCK if short). Cashier; payments go through your shift for today. */
   createPrintOrder: PrintOrder;
   /** Owner or Manager. */
   createProduct: Product;
-  /** Needs your open shift (NO_OPEN_SHIFT otherwise). Prices come from the catalogue; INSUFFICIENT_STOCK if a shirt ran out. */
+  /** Cashier, through your shift for today. Prices come from the catalogue; INSUFFICIENT_STOCK if a shirt ran out. */
   createSale: Sale;
   /** Owner only. */
   createUser: User;
@@ -297,16 +297,16 @@ export type Mutation = {
   /** Public. 5 wrong PINs lock the account for 15 minutes. */
   login: AuthPayload;
   movePrintJob: PrintJob;
-  /** Starts your shift. Refused if you already have one open. */
-  openShift: Shift;
   /** Owner or Manager. Creates the size and colour on its first delivery. Returns the received variants, S to XXXL. */
   receiveStock: Array<Variant>;
-  /** Owner and Manager. Whole sale: stock goes back and the money is paid out of your open shift by the same methods. */
+  /** Owner and Manager. Whole sale: stock goes back and the money is paid by the same methods out of the drawer of the cashier who sold it, if their shift for today is open. */
   refundSale: Sale;
   /** Public, and works only once: creates the first Owner while the shop has no accounts, and logs them in. */
   signUpOwner: AuthPayload;
   /** Signs one design upload. BAD_USER_INPUT when uploads are not set up. */
   signUpload: SignedUpload;
+  /** Your shift for today, started if need be (the app calls it when it opens). Cashier. */
+  startShift: Shift;
   /** Owner, Manager and Cashier. */
   updateCustomer: Customer;
   /** Owner or Manager. */
@@ -394,11 +394,6 @@ export type MutationMovePrintJobArgs = {
 };
 
 
-export type MutationOpenShiftArgs = {
-  input: OpenShiftInput;
-};
-
-
 export type MutationReceiveStockArgs = {
   input: ReceiveStockInput;
 };
@@ -435,10 +430,6 @@ export type MutationUpdateProductArgs = {
 export type MutationUpdateUserArgs = {
   id: Scalars['ID']['input'];
   input: UpdateUserInput;
-};
-
-export type OpenShiftInput = {
-  openingFloat: Scalars['Money']['input'];
 };
 
 export type OrderPayment = {
@@ -732,7 +723,7 @@ export type Query = {
   lowStock: Array<Variant>;
   /** The logged-in user. */
   me: User;
-  /** Your open shift, or null. Owner, Manager and Cashier. */
+  /** Your shift for today, or null before it has started. Cashier. */
   myShift?: Maybe<Shift>;
   pricingSettings: PricingSettings;
   printJob: PrintJob;
@@ -891,8 +882,12 @@ export type Report = {
   from: Scalars['String']['output'];
   margin: ReportMargin;
   money: ReportMoney;
+  /** Print orders taken in the range, whatever happened to them since. */
+  printOrdersTaken: Scalars['Int']['output'];
   /** Shifts closed in the range, oldest first. */
   shifts: Array<Shift>;
+  /** Shirts handed over in the range: till sales not refunded, and the shirts of print orders collected. */
+  shirtsSold: Scalars['Int']['output'];
   stock: StockSummary;
   to: Scalars['String']['output'];
   unpaid: UnpaidBalances;
@@ -1010,7 +1005,10 @@ export type SetupStatus = {
   needsSetup: Scalars['Boolean']['output'];
 };
 
-/** One person's time at the till, from the cash they started with to the cash they counted at the end. */
+/**
+ * A Cashier's day at the till: it opens by itself when they open the app, starting from 0, and a Manager closes it by
+ * counting the drawer. One still open the next day is closed by itself, uncounted (countedCash and closedByName null).
+ */
 export type Shift = {
   __typename?: 'Shift';
   /** countedCash − expectedCash: above 0 the drawer has extra, below 0 it is short. Null while open. */
@@ -1023,7 +1021,7 @@ export type Shift = {
   id: Scalars['ID']['output'];
   note?: Maybe<Scalars['String']['output']>;
   openedAt: Scalars['DateTime']['output'];
-  /** Cash in the drawer at the start. */
+  /** Cash in the drawer at the start: 0, except on shifts from before shifts opened by themselves. */
   openingFloat: Scalars['Money']['output'];
   refundsCount: Scalars['Int']['output'];
   salesCount: Scalars['Int']['output'];
@@ -1336,7 +1334,6 @@ export type ResolversTypes = {
   Money: ResolverTypeWrapper<Scalars['Money']['output']>;
   MovePrintJobInput: MovePrintJobInput;
   Mutation: ResolverTypeWrapper<Record<PropertyKey, never>>;
-  OpenShiftInput: OpenShiftInput;
   OrderPayment: ResolverTypeWrapper<OrderPayment>;
   Payment: ResolverTypeWrapper<Payment>;
   PaymentInput: PaymentInput;
@@ -1437,7 +1434,6 @@ export type ResolversParentTypes = {
   Money: Scalars['Money']['output'];
   MovePrintJobInput: MovePrintJobInput;
   Mutation: Record<PropertyKey, never>;
-  OpenShiftInput: OpenShiftInput;
   OrderPayment: OrderPayment;
   Payment: Payment;
   PaymentInput: PaymentInput;
@@ -1579,11 +1575,11 @@ export type MutationResolvers<ContextType = GraphQLContext, ParentType extends R
   logSpoilage?: Resolver<ResolversTypes['PrintJob'], ParentType, ContextType, RequireFields<MutationLogSpoilageArgs, 'id' | 'input'>>;
   login?: Resolver<ResolversTypes['AuthPayload'], ParentType, ContextType, RequireFields<MutationLoginArgs, 'input'>>;
   movePrintJob?: Resolver<ResolversTypes['PrintJob'], ParentType, ContextType, RequireFields<MutationMovePrintJobArgs, 'id' | 'input'>>;
-  openShift?: Resolver<ResolversTypes['Shift'], ParentType, ContextType, RequireFields<MutationOpenShiftArgs, 'input'>>;
   receiveStock?: Resolver<Array<ResolversTypes['Variant']>, ParentType, ContextType, RequireFields<MutationReceiveStockArgs, 'input'>>;
   refundSale?: Resolver<ResolversTypes['Sale'], ParentType, ContextType, RequireFields<MutationRefundSaleArgs, 'id' | 'input'>>;
   signUpOwner?: Resolver<ResolversTypes['AuthPayload'], ParentType, ContextType, RequireFields<MutationSignUpOwnerArgs, 'input'>>;
   signUpload?: Resolver<ResolversTypes['SignedUpload'], ParentType, ContextType>;
+  startShift?: Resolver<ResolversTypes['Shift'], ParentType, ContextType>;
   updateCustomer?: Resolver<ResolversTypes['Customer'], ParentType, ContextType, RequireFields<MutationUpdateCustomerArgs, 'id' | 'input'>>;
   updatePricingSettings?: Resolver<ResolversTypes['PricingSettings'], ParentType, ContextType, RequireFields<MutationUpdatePricingSettingsArgs, 'input'>>;
   updateProduct?: Resolver<ResolversTypes['Product'], ParentType, ContextType, RequireFields<MutationUpdateProductArgs, 'id' | 'input'>>;
@@ -1762,7 +1758,9 @@ export type ReportResolvers<ContextType = GraphQLContext, ParentType extends Res
   from?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   margin?: Resolver<ResolversTypes['ReportMargin'], ParentType, ContextType>;
   money?: Resolver<ResolversTypes['ReportMoney'], ParentType, ContextType>;
+  printOrdersTaken?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
   shifts?: Resolver<Array<ResolversTypes['Shift']>, ParentType, ContextType>;
+  shirtsSold?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
   stock?: Resolver<ResolversTypes['StockSummary'], ParentType, ContextType>;
   to?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   unpaid?: Resolver<ResolversTypes['UnpaidBalances'], ParentType, ContextType>;

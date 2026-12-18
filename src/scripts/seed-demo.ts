@@ -23,7 +23,7 @@ import { cancelPrintOrder, collectPrintOrder, createPrintOrder, quotePrintOrder 
 import { createSale, refundSale } from '../modules/sales/service.ts';
 import { SaleModel, type SaleDoc } from '../modules/sales/model.ts';
 import { ShiftModel } from '../modules/shifts/model.ts';
-import { closeShift, expectedCash, findOpenShift, openShift } from '../modules/shifts/service.ts';
+import { closeShift, expectedCash, startShift } from '../modules/shifts/service.ts';
 import { VariantModel } from '../modules/stock/model.ts';
 import { adjustStock, receiveStock } from '../modules/stock/service.ts';
 import { UserModel, type UserDoc } from '../modules/users/model.ts';
@@ -173,11 +173,17 @@ function moveDates(value: unknown, since: number, until: number, by: number): { 
 
 /** Runs `action` now, then makes everything it wrote look as if it happened at `when`. */
 async function at<T>(when: Date, action: () => Promise<T>): Promise<T> {
+  const db = need(mongoose.connection.db, 'database');
+  // Shifts go by the day and the action runs today, so while it runs an open shift must look opened today, or the
+  // till would close it as yesterday's. Put back afterwards.
+  const shifts = db.collection('shifts');
+  const openShifts = await shifts.find({ status: 'OPEN' }, { projection: { createdAt: 1 } }).toArray();
+  await shifts.updateMany({ status: 'OPEN' }, { $set: { createdAt: new Date(Date.now() - 1_000) } });
   const since = Date.now();
   const result = await action();
   const until = Date.now();
   const by = since - when.getTime();
-  const db = need(mongoose.connection.db, 'database');
+  for (const shift of openShifts) await shifts.updateOne({ _id: shift._id }, { $set: { createdAt: shift.createdAt } });
   for (const name of SHIFTED_COLLECTIONS) {
     const collection = db.collection(name);
     for await (const doc of collection.find({})) {
@@ -276,10 +282,11 @@ async function sellPlainShirts(shop: Shop, cashier: UserDoc, method?: PaymentMet
   });
 }
 
-/** Counts the drawer at the end of the day; `off` is how far the count is from what it should be. */
-async function closeOwnShift(person: UserDoc, off = 0, note: string | null = null): Promise<void> {
-  const shift = need(await findOpenShift(person), `${person.name}'s open shift`);
-  await closeShift(person, shift.id, { countedCash: Math.max(0, expectedCash(shift) + off), note }, false);
+/** The Manager counts the cashier's drawer at the end of the day; `off` is how far the count is from what it should be. */
+async function closeCashierShift(shop: Shop, off: number, note: string | null): Promise<void> {
+  const { cashier, manager } = shop.staff;
+  const shift = need(await ShiftModel.findOne({ userId: cashier._id, status: 'OPEN' }), `${cashier.name}'s open shift`);
+  await closeShift(manager, shift.id, { countedCash: Math.max(0, expectedCash(shift) + off), note });
 }
 
 interface PlannedOrder {
@@ -373,7 +380,7 @@ function orderSteps(shop: Shop, plan: PlannedOrder, index: number): Step[] {
           depositPercent: plan.depositPercent ?? 50,
         };
         // The deposit the till would ask for: from the server's own quote.
-        const { depositDue } = await quotePrintOrder(spec, true);
+        const { depositDue } = await quotePrintOrder(spec);
         order = await createPrintOrder(
           cashier,
           {
@@ -387,7 +394,6 @@ function orderSteps(shop: Shop, plan: PlannedOrder, index: number): Step[] {
             dueDate: new Date(Date.now() + DAY),
             payments: [payWith(plan.payBy, depositDue)],
           },
-          spec.depositPercent < 50,
         );
         // Due at 6 pm, `dueInDays` shop days after the order was taken.
         await PrintOrderModel.updateOne({ _id: order._id }, { dueDate: shopTime(plan.day - plan.dueInDays, 18) });
@@ -420,9 +426,7 @@ function orderSteps(shop: Shop, plan: PlannedOrder, index: number): Step[] {
             return;
           }
           case 'CANCEL':
-            await openShift(manager, { openingFloat: 0 });
             await cancelPrintOrder(manager, id, { reason: 'Customer changed the design and will order later' });
-            await closeOwnShift(manager);
             return;
         }
       },
@@ -431,10 +435,10 @@ function orderSteps(shop: Shop, plan: PlannedOrder, index: number): Step[] {
   return steps;
 }
 
-/** One shop day: the cashier opens the till, sells through the day and counts the drawer (not today: still open). */
+/** One shop day: the cashier opens the app, sells through the day and the Manager counts the drawer (not today). */
 function daySteps(shop: Shop, day: number, closeOff: number, closeNote: string | null): Step[] {
   const { cashier } = shop.staff;
-  const steps: Step[] = [{ when: shopTime(day, 8, 30), run: () => openShift(cashier, { openingFloat: 50_000 }) }];
+  const steps: Step[] = [{ when: shopTime(day, 8, 30), run: () => startShift(cashier) }];
   const sales = 5 + Math.floor(random() * 5);
   // The day's first sale takes each payment method in turn, so every one shows up in the week.
   const firstMethod = PAYMENT_WEIGHTS[day % PAYMENT_WEIGHTS.length]?.[0];
@@ -442,7 +446,7 @@ function daySteps(shop: Shop, day: number, closeOff: number, closeNote: string |
     const minutes = i === 0 ? 9 * 60 + 10 : 9 * 60 + 30 + Math.floor(random() * (8 * 60));
     steps.push({ when: shopTime(day, 0, minutes), run: () => sellPlainShirts(shop, cashier, i === 0 ? firstMethod : undefined) });
   }
-  if (day > 0) steps.push({ when: shopTime(day, 18, 0), run: () => closeOwnShift(cashier, closeOff, closeNote) });
+  if (day > 0) steps.push({ when: shopTime(day, 18, 0), run: () => closeCashierShift(shop, closeOff, closeNote) });
   return steps;
 }
 
@@ -517,9 +521,7 @@ async function main(): Promise<void> {
         run: async () => {
           const sale = await SaleModel.findOne({ status: 'COMPLETED', 'payments.method': 'MPESA', 'payments.1': { $exists: false } }).sort({ createdAt: -1 });
           if (!sale) return;
-          await openShift(staff.manager, { openingFloat: 0 });
           await refundSale(staff.manager, sale.id, { reason: 'Wrong size, customer will come back' });
-          await closeOwnShift(staff.manager);
         },
       },
     ];

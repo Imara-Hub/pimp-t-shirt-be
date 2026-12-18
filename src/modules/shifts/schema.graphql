@@ -18,7 +18,10 @@ type PaymentTotal {
   amount: Money!
 }
 
-"One person's time at the till, from the cash they started with to the cash they counted at the end."
+"""
+A Cashier's day at the till: it opens by itself when they open the app, starting from 0, and a Manager closes it by
+counting the drawer. One still open the next day is closed by itself, uncounted (countedCash and closedByName null).
+"""
 type Shift {
   id: ID!
   userName: String!
@@ -26,7 +29,7 @@ type Shift {
   openedAt: DateTime!
   closedAt: DateTime
   closedByName: String
-  "Cash in the drawer at the start."
+  "Cash in the drawer at the start: 0, except on shifts from before shifts opened by themselves."
   openingFloat: Money!
   salesCount: Int!
   refundsCount: Int!
@@ -45,10 +48,6 @@ type ShiftPage {
   nextCursor: ID
 }
 
-input OpenShiftInput {
-  openingFloat: Money!
-}
-
 input CloseShiftInput {
   "The cash actually in the drawer."
   countedCash: Money!
@@ -63,7 +62,7 @@ input ShiftFilter {
 }
 
 type Query {
-  "Your open shift, or null. Owner, Manager and Cashier."
+  "Your shift for today, or null before it has started. Cashier."
   myShift: Shift
   "Newest first. Owner and Manager see everyone's; a Cashier sees their own."
   shifts(filter: ShiftFilter, first: Int! = 50, after: ID): ShiftPage!
@@ -72,8 +71,8 @@ type Query {
 }
 
 type Mutation {
-  "Starts your shift. Refused if you already have one open."
-  openShift(input: OpenShiftInput!): Shift!
-  "Ends a shift with the counted cash. Your own; Owner and Manager can close anyone's forgotten shift."
+  "Your shift for today, started if need be (the app calls it when it opens). Cashier."
+  startShift: Shift!
+  "Owner and Manager: ends a shift with the cash counted in the drawer."
   closeShift(id: ID!, input: CloseShiftInput!): Shift!
 }

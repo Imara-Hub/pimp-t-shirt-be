@@ -43,11 +43,13 @@ const ORDER = /* GraphQL */ `query ($id: ID!) { printOrder(id: $id) { stage over
 useTestDb();
 
 let manager: TestUser;
+let cashier: TestUser;
 let operator: TestUser;
 let shop: PrintShop;
 
 beforeEach(async () => {
   manager = await createTestUser('MANAGER', { name: 'Baraka Mollel' });
+  cashier = await createTestUser('CASHIER', { name: 'Asha Juma' });
   operator = await createTestUser('PRINT_OPERATOR', { name: 'Neema Kweka' });
   shop = await createPrintShop(manager.user);
 });
@@ -55,10 +57,10 @@ beforeEach(async () => {
 const as = <TData = Record<string, JobView>>(user: TestUser, query: string, variables?: Record<string, unknown>) =>
   execute<TData>(query, { token: user.token, variables });
 
-/** An order taken by the manager with nothing paid, so no shift is needed: 2 M and 1 L. */
+/** An order taken by the cashier with nothing paid: 2 M and 1 L. */
 async function order(overrides: Record<string, unknown> = {}): Promise<{ id: string; number: string }> {
   const input = printOrderInput(shop, { depositPercent: 0, payments: [], ...overrides });
-  const result = await as<{ createPrintOrder: { id: string; number: string } }>(manager, CREATE, { input });
+  const result = await as<{ createPrintOrder: { id: string; number: string } }>(cashier, CREATE, { input });
   if (!result.data) throw new Error(JSON.stringify(result.errors));
   return result.data.createPrintOrder;
 }
@@ -90,7 +92,7 @@ describe('movePrintJob', () => {
       shirtCount: 3,
       stage: 'WAITING',
       overdue: false,
-      history: [{ stage: 'WAITING', note: null, actorName: 'Baraka Mollel' }],
+      history: [{ stage: 'WAITING', note: null, actorName: 'Asha Juma' }],
     });
 
     await moveTo(id, 'PRINTING', 'QUALITY_CHECK');

@@ -5,7 +5,7 @@ import { useTestDb } from './db.ts';
 import { createTestUser, type TestUser } from './factories.ts';
 import { execute } from './graphql.ts';
 import { createPrintShop, printOrderInput, type PrintShop } from './print-shop.ts';
-import { openTestShift } from './shifts.ts';
+import { startTestShift } from './shifts.ts';
 
 const REPORT = /* GraphQL */ `
   query ($input: ReportInput!) {
@@ -14,6 +14,8 @@ const REPORT = /* GraphQL */ `
       days { date salesCount tillNet printNet total }
       byMethod { method amount }
       margin { revenue cost profit }
+      shirtsSold
+      printOrdersTaken
       unpaid { count total orders { number balance } }
       stock { onHand reserved available costValue priceValue }
       shifts { userName cashDifference }
@@ -64,8 +66,7 @@ type Takings = { method: string; amount: number }[];
 
 describe('a whole shop day', () => {
   it('ends with the tills, the report and the stock all agreeing', async () => {
-    const cashierShift = await openTestShift(cashier.token);
-    const managerShift = await openTestShift(manager.token, 100_000);
+    const cashierShift = await startTestShift(cashier.token);
 
     // Till: 2 shirts for cash; 1 by M-Pesa, refunded by the Manager.
     await sale(2, 'CASH');
@@ -82,13 +83,9 @@ describe('a whole shop day', () => {
     const cancelled = await order();
     await run(manager, CANCEL, { id: cancelled, input: { reason: 'Customer changed design' } });
 
-    // Cash-up: the cashier's drawer should hold 50,000 + 30,000 + 3 × 55,000 = 245,000 and is 1,000 short. The
-    // Manager paid the cancelled deposit back in cash, so theirs holds 100,000 − 55,000 and is counted exactly.
-    await run(cashier, CLOSE, { id: cashierShift, input: { countedCash: 244_000 } });
-    const managerTakings = (await run<{ shift: { takings: Takings } }>(manager, SHIFT, { id: managerShift })).shift.takings;
-    const managerCash = managerTakings.find((taking) => taking.method === 'CASH')?.amount ?? 0;
-    expect(managerCash).toBe(-55_000);
-    await run(manager, CLOSE, { id: managerShift, input: { countedCash: 100_000 + managerCash } });
+    // Cash-up: the day started from 0, and the refunds came out of the same drawer, so it should hold
+    // 30,000 + 3 × 55,000 − 55,000 = 140,000. The Manager counts it 1,000 short.
+    await run(manager, CLOSE, { id: cashierShift, input: { countedCash: 139_000 } });
 
     const today = shopDate(new Date());
     const { report } = await run<{ report: Record<string, unknown> & { byMethod: Takings; stock: Record<string, number> } }>(
@@ -101,23 +98,17 @@ describe('a whole shop day', () => {
       days: [{ date: today, salesCount: 2, tillNet: 30_000, printNet: 165_000, total: 195_000 }],
       // 2 shirts at 15,000 (cost 8,000), and order A at 110,000 (cost 3 shirts × 8,000; sheets cost nothing yet).
       margin: { revenue: 140_000, cost: 40_000, profit: 100_000 },
+      // 2 shirts at the till (the refunded one left out) and the 3 of order A.
+      shirtsSold: 5,
+      printOrdersTaken: 3,
       unpaid: { count: 1, total: 55_000, orders: [{ number: 'P-000002', balance: 55_000 }] },
-      shifts: [
-        { userName: 'Asha Juma', cashDifference: -1_000 },
-        { userName: 'Baraka Mollel', cashDifference: 0 },
-      ],
+      shifts: [{ userName: 'Asha Juma', cashDifference: -1_000 }],
       cashDifference: -1_000,
     });
 
-    // Every shilling the report counts went through a till, method by method.
-    const tills: Record<string, number> = {};
-    for (const id of [cashierShift, managerShift]) {
-      const { shift } = await run<{ shift: { takings: Takings } }>(manager, SHIFT, { id });
-      for (const { method, amount } of shift.takings) tills[method] = (tills[method] ?? 0) + amount;
-    }
-    expect(Object.fromEntries(report.byMethod.map(({ method, amount }) => [method, amount]))).toEqual(
-      Object.fromEntries(Object.entries(tills).filter(([, amount]) => amount !== 0)),
-    );
+    // Every shilling the report counts went through the till, method by method.
+    const { shift } = await run<{ shift: { takings: Takings } }>(manager, SHIFT, { id: cashierShift });
+    expect(report.byMethod).toEqual(shift.takings.filter(({ amount }) => amount !== 0));
     expect(report.byMethod).toEqual([
       { method: 'CASH', amount: 140_000 },
       { method: 'MPESA', amount: 55_000 },

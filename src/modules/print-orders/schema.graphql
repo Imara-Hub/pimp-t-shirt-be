@@ -185,7 +185,7 @@ input PrintOrderQuoteInput {
   "Whole DTF sheets (57 × 100 cm) the designs fill, at TZS 15,000 each."
   sheets: Int!
   rush: Boolean! = false
-  "Below 50 needs the Owner or a Manager."
+  "Share of the total taken up front: 50 unless agreed otherwise with the customer."
   depositPercent: Int! = 50
 }
 
@@ -280,11 +280,11 @@ type Query {
 }
 
 type Mutation {
-  "Reserves the shirts (INSUFFICIENT_STOCK if short). Payments go through your open shift (NO_OPEN_SHIFT otherwise)."
+  "Reserves the shirts (INSUFFICIENT_STOCK if short). Cashier; payments go through your shift for today."
   createPrintOrder(input: CreatePrintOrderInput!): PrintOrder!
-  "Pays toward the balance through your open shift."
+  "Cashier: pays toward the balance through your shift for today."
   addPrintOrderPayment(id: ID!, input: AddPrintOrderPaymentInput!): PrintOrder!
-  "Owner and Manager, while the job is still WAITING. Frees the shirts and pays everything back out of your open shift."
+  "Owner and Manager, while the job is still WAITING. Frees the shirts and pays everything back out of the drawer of the cashier who took the last payment, if their shift for today is open."
   cancelPrintOrder(id: ID!, input: CancelPrintOrderInput!): PrintOrder!
   "Hands a READY order over. Whatever is left to pay must be paid here or before; the shirts leave the shelf as sold."
   collectPrintOrder(id: ID!, input: CollectPrintOrderInput): PrintOrder!

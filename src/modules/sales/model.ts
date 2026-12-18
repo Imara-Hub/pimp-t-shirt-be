@@ -30,8 +30,8 @@ interface RefundRecord {
   reason: string;
   actorId: Types.ObjectId;
   actorName: string;
-  /** The shift the money was paid out of. */
-  shiftId: Types.ObjectId;
+  /** The shift the money was paid out of; null when the cashier had none open that day. */
+  shiftId: Types.ObjectId | null;
   refundedAt: Date;
 }
 
@@ -81,7 +81,7 @@ const refundSchema = new Schema<RefundRecord>(
     reason: { type: String, required: true },
     actorId: { type: Schema.Types.ObjectId, required: true, ref: 'User' },
     actorName: { type: String, required: true },
-    shiftId: { type: Schema.Types.ObjectId, required: true, ref: 'Shift' },
+    shiftId: { type: Schema.Types.ObjectId, default: null, ref: 'Shift' },
     refundedAt: { type: Date, required: true },
   },
   { _id: false },
