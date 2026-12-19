@@ -4,6 +4,9 @@ enum AuditAction {
   USER_DEACTIVATED
   "The account was locked after too many wrong PINs."
   USER_LOCKED
+  "The Owner made a join or PIN-reset link."
+  LINK_CREATED
+  LINK_CANCELLED
   PRODUCT_CREATED
   PRODUCT_UPDATED
   "A DTF print price or cost was set."
@@ -24,6 +27,8 @@ enum AuditAction {
 
 enum AuditEntityType {
   USER
+  "A join or PIN-reset link."
+  INVITE
   PRODUCT
   PRINT_PRICE
   PRICING

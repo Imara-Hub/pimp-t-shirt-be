@@ -1,0 +1,56 @@
+enum InviteKind {
+  "A new staff member makes their account."
+  JOIN
+  "A staff member chooses a new PIN."
+  PIN_RESET
+}
+
+"A one-time link the Owner sends, so staff type their own phone number and PIN. Works for 48 hours."
+type Invite {
+  id: ID!
+  kind: InviteKind!
+  "JOIN: the new account's name. PIN_RESET: whose PIN."
+  name: String!
+  role: Role!
+  "PIN_RESET only."
+  userId: ID
+  expiresAt: DateTime!
+  createdAt: DateTime!
+}
+
+"A new link. Shown once: the token goes in the address /join/<token>, and only its hash is kept."
+type InviteLink {
+  invite: Invite!
+  token: String!
+}
+
+input InviteStaffInput {
+  name: String!
+  role: Role!
+}
+
+input AcceptInviteInput {
+  token: String!
+  "JOIN only: their own Tanzanian mobile number, e.g. 0712345678."
+  phone: String
+  "4 or 6 digits; 6 for Owners and Managers."
+  pin: String!
+}
+
+type Query {
+  "Owner only. Links not yet used, cancelled or expired, newest first."
+  invites: [Invite!]!
+  "Public: what a link is for. NOT_FOUND once it is used, cancelled or expired. Wrong links count towards the login limit."
+  invite(token: String!): Invite!
+}
+
+type Mutation {
+  "Owner only. A link for someone new to join with the name and role given."
+  inviteStaff(input: InviteStaffInput!): InviteLink!
+  "Owner only. A link for a staff member to choose a new PIN; an earlier one for them stops working."
+  pinResetLink(userId: ID!): InviteLink!
+  "Owner only."
+  cancelInvite(id: ID!): Invite!
+  "Public. Uses a link: makes the account or sets the PIN, and logs the person in. Works once."
+  acceptInvite(input: AcceptInviteInput!): AuthPayload!
+}
