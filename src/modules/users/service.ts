@@ -8,14 +8,24 @@ import { fieldError, hasChanges, parseInput } from '../../lib/validation/validat
 import type { AuditAction } from '../../shared/constants/audit.ts';
 import { ROLES, type Role } from '../../shared/constants/roles.ts';
 import { nameSchema } from '../../shared/schemas/name.ts';
-import { pinSchema } from '../../shared/schemas/pin.ts';
+import { needsSixDigits, pinSchema, SIX_DIGITS_NEEDED } from '../../shared/schemas/pin.ts';
 import { tzPhoneSchema } from '../../shared/schemas/phone.ts';
 import { UserModel, type UserDoc } from './model.ts';
 
 /** Name, phone and PIN of a new account. */
 export const newAccountSchema = z.object({ name: nameSchema, phone: tzPhoneSchema, pin: pinSchema });
 
-const createUserSchema = newAccountSchema.extend({ role: z.enum(ROLES) });
+/** An Owner or Manager's PIN has 6 digits. */
+function sixDigitsFor(role: Role, pin: string, context: z.RefinementCtx): void {
+  if (needsSixDigits(role) && pin.length !== 6) context.addIssue({ code: 'custom', path: ['pin'], message: SIX_DIGITS_NEEDED });
+}
+
+/** The first Owner's account, at sign-up. */
+export const ownerAccountSchema = newAccountSchema.superRefine(({ pin }, context) => sixDigitsFor('OWNER', pin, context));
+
+const createUserSchema = newAccountSchema
+  .extend({ role: z.enum(ROLES) })
+  .superRefine(({ role, pin }, context) => sixDigitsFor(role, pin, context));
 
 const updateUserSchema = z
   .object({
@@ -32,6 +42,7 @@ interface NewUser {
   phone: string;
   role: Role;
   pinHash: string;
+  pinLength: number;
 }
 
 export function listUsers(): Promise<UserDoc[]> {
@@ -42,7 +53,7 @@ export function listUsers(): Promise<UserDoc[]> {
 export async function createUser(actor: UserDoc | null, input: unknown): Promise<UserDoc> {
   const { pin, ...data } = parseInput(createUserSchema, input);
   const pinHash = await hashPin(pin);
-  return writeUser((session) => insertUser({ ...data, pinHash }, actor, session));
+  return writeUser((session) => insertUser({ ...data, pinHash, pinLength: pin.length }, actor, session));
 }
 
 /**
@@ -90,6 +101,13 @@ async function applyUserChanges(
   return writeUser(async (session) => {
     const user = await findUser(id, session);
 
+    const role = changes.role ?? user.role;
+    if (changes.pin != null && needsSixDigits(role) && changes.pin.length !== 6) throw fieldError('pin', SIX_DIGITS_NEEDED);
+    const promotedOnShortPin = changes.role != null && changes.role !== user.role && !changes.pin && needsSixDigits(role) && user.pinLength !== 6;
+    if (promotedOnShortPin) {
+      throw fieldError('role', `${SIX_DIGITS_NEEDED}: give ${user.name} a new 6-digit PIN first.`);
+    }
+
     if (changes.active === false && user.id === actor.id) {
       throw fieldError('active', 'You cannot deactivate your own account.');
     }
@@ -118,10 +136,12 @@ async function applyUserChanges(
     if (changes.phone != null) user.phone = changes.phone;
     if (changes.role != null) user.role = changes.role;
     if (changes.active != null) user.active = changes.active;
-    if (pinHash) {
+    if (pinHash && changes.pin) {
       user.pinHash = pinHash;
+      user.pinLength = changes.pin.length;
       user.failedPinAttempts = 0;
       user.lockedUntil = null;
+      user.lockCount = 0;
     }
     // A new PIN or a deactivation logs the user out everywhere; reactivating does not revive old tokens.
     if (pinHash || changes.active === false) user.sessionVersion += 1;

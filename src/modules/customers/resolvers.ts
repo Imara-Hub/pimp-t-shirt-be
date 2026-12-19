@@ -1,12 +1,16 @@
 import { requirePermission } from '../../graphql/guards.ts';
 import type { Resolvers } from '../../types/graphql.ts';
-import { createCustomer, getCustomer, listCustomers, updateCustomer } from './service.ts';
+import { createCustomer, getCustomer, listCustomers, summarizeCustomers, updateCustomer } from './service.ts';
 
 export const customersResolvers: Resolvers = {
   Query: {
     customers: (_parent, args, ctx) => {
       requirePermission(ctx, 'customers');
       return listCustomers(args);
+    },
+    customerSummary: (_parent, _args, ctx) => {
+      requirePermission(ctx, 'customers');
+      return summarizeCustomers();
     },
     customer: (_parent, { id }, ctx) => {
       requirePermission(ctx, 'customer');

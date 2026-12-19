@@ -48,7 +48,21 @@ type Sale {
 
 type SalePage {
   items: [Sale!]!
-  nextCursor: ID
+  "How many match, over every page."
+  total: Int!
+}
+
+"What the sales matching a filter add up to, refunded ones apart."
+type SalesSummary {
+  "Sales that were not refunded."
+  completedCount: Int!
+  "What they took."
+  completedTotal: Money!
+  "Shirts in them."
+  shirtsSold: Int!
+  refundedCount: Int!
+  "What the refunded sales had taken, all paid back."
+  refundedTotal: Money!
 }
 
 input SaleLineInput {
@@ -86,18 +100,22 @@ input SaleFilter {
   from: DateTime
   "Up to this moment (exclusive)."
   to: DateTime
+  "Part of the sale number, or the customer's name or phone however it is typed."
+  search: String
 }
 
 type Query {
   "Newest first. Owner and Manager see every sale; a Cashier sees their own."
-  sales(filter: SaleFilter, first: Int! = 50, after: ID): SalePage!
+  sales(filter: SaleFilter, first: Int! = 50, offset: Int! = 0): SalePage!
+  "The sales that `sales` would list with the same filter, added up over every page."
+  salesSummary(filter: SaleFilter): SalesSummary!
   "Owner and Manager: any sale. Cashier: their own."
   sale(id: ID!): Sale!
 }
 
 type Mutation {
-  "Needs your open shift (NO_OPEN_SHIFT otherwise). Prices come from the catalogue; INSUFFICIENT_STOCK if a shirt ran out."
+  "Cashier, through your shift for today. Prices come from the catalogue; INSUFFICIENT_STOCK if a shirt ran out."
   createSale(input: CreateSaleInput!): Sale!
-  "Owner and Manager. Whole sale: stock goes back and the money is paid out of your open shift by the same methods."
+  "Owner and Manager. Whole sale: stock goes back and the money is paid by the same methods out of the drawer of the cashier who sold it, if their shift for today is open."
   refundSale(id: ID!, input: RefundSaleInput!): Sale!
 }

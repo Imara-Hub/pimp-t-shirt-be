@@ -46,25 +46,6 @@ input UpdateProductInput {
   active: Boolean
 }
 
-"DTF print price per shirt for one print size and number of sides. Amounts are TZS."
-type PrintPrice {
-  id: ID!
-  printSize: PrintSize!
-  "1 (one side) or 2 (front and back)."
-  sides: Int!
-  price: Money!
-  "What the print costs the shop (film, powder, ink). Owner and Manager only; null for other roles."
-  cost: Money
-  updatedAt: DateTime!
-}
-
-input SetPrintPriceInput {
-  printSize: PrintSize!
-  sides: Int!
-  price: Money!
-  cost: Money!
-}
-
 "Fixed fees, in TZS. Both are 0 until set."
 type PricingSettings {
   "Added once to every print order."
@@ -83,8 +64,6 @@ type Query {
   "Products by name, active only unless includeInactive. `search` matches the name or code."
   products(search: String, type: ProductType, includeInactive: Boolean = false): [Product!]!
   product(id: ID!): Product!
-  "Every print price that has been set, by print size then sides."
-  printPrices: [PrintPrice!]!
   pricingSettings: PricingSettings!
 }
 
@@ -93,8 +72,6 @@ type Mutation {
   createProduct(input: CreateProductInput!): Product!
   "Owner or Manager. Set `active: false` to stop selling a product; it is never deleted."
   updateProduct(id: ID!, input: UpdateProductInput!): Product!
-  "Owner or Manager. Creates or replaces the price for one print size and number of sides."
-  setPrintPrice(input: SetPrintPriceInput!): PrintPrice!
   "Owner or Manager."
   updatePricingSettings(input: UpdatePricingSettingsInput!): PricingSettings!
 }

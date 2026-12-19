@@ -11,6 +11,7 @@ import {
 } from '../../lib/db/find.ts';
 import { appError, ErrorCode, notFound } from '../../lib/errors/errors.ts';
 import { createdBetween, findPage, pageArgs, type Page } from '../../lib/pagination/pagination.ts';
+import { searchPattern, searchSchema } from '../../lib/search/search.ts';
 import { fieldError, parseInput } from '../../lib/validation/validation.ts';
 import { noteSchema } from '../../shared/schemas/note.ts';
 import { objectIdSchema } from '../../shared/schemas/object-id.ts';
@@ -18,11 +19,12 @@ import { clientRequestIdSchema, paymentsSchema, sumAmounts } from '../../shared/
 import { quantitySchema } from '../../shared/schemas/quantity.ts';
 import { ProductModel } from '../catalogue/model.ts';
 import { CustomerModel } from '../customers/model.ts';
-import { chargeOpenShift } from '../shifts/service.ts';
+import { customerSearchClauses } from '../customers/service.ts';
+import { chargeShift, refundThroughShift } from '../shifts/service.ts';
 import { VariantModel } from '../stock/model.ts';
 import { applyStockMovement } from '../stock/service.ts';
 import type { UserDoc } from '../users/model.ts';
-import { SALE_STATUSES, SaleModel, type PaymentRecord, type SaleDoc, type SaleLineRecord } from './model.ts';
+import { SALE_STATUSES, SaleModel, type PaymentRecord, type SaleDoc, type SaleLineRecord, type SaleStatus } from './model.ts';
 
 const createSaleSchema = z.object({
   clientRequestId: clientRequestIdSchema,
@@ -36,16 +38,21 @@ const createSaleSchema = z.object({
 
 const refundSaleSchema = z.object({ reason: noteSchema.min(3, 'say why, in at least 3 characters') });
 
+const saleFilterSchema = z
+  .object({
+    shiftId: objectIdSchema.nullish(),
+    cashierId: objectIdSchema.nullish(),
+    status: z.enum(SALE_STATUSES).nullish(),
+    from: z.date().nullish(),
+    to: z.date().nullish(),
+    search: searchSchema,
+  })
+  .nullish();
+
+const summarySchema = z.object({ filter: saleFilterSchema });
+
 const listSalesSchema = z.object({
-  filter: z
-    .object({
-      shiftId: objectIdSchema.nullish(),
-      cashierId: objectIdSchema.nullish(),
-      status: z.enum(SALE_STATUSES).nullish(),
-      from: z.date().nullish(),
-      to: z.date().nullish(),
-    })
-    .nullish(),
+  filter: saleFilterSchema,
   ...pageArgs,
 });
 
@@ -68,7 +75,7 @@ export async function createSale(actor: UserDoc, input: unknown): Promise<SaleDo
           throw notFound('Customer');
         }
         const payments: PaymentRecord[] = data.payments;
-        const shift = await chargeOpenShift(session, actor, payments, 'SALE');
+        const shift = await chargeShift(session, actor, payments, 'SALE');
         const number = await nextNumber('sale', 'S', session);
         for (const line of lines) {
           await applyStockMovement(session, {
@@ -134,15 +141,15 @@ async function priceLines(quantities: Map<string, number>, session: mongoose.Cli
 }
 
 /**
- * Takes the whole sale back: shirts return to the shelf and the money is paid out of the refunder's open shift,
- * by the same methods it came in. Audited with the reason.
+ * Takes the whole sale back: shirts return to the shelf and the money is paid out of the drawer of the cashier who
+ * made the sale, by the same methods it came in (see refundThroughShift). Audited with the reason.
  */
 export async function refundSale(actor: UserDoc, id: string, input: unknown): Promise<SaleDoc> {
   const { reason } = parseInput(refundSaleSchema, input);
   return mongoose.connection.transaction(async (session) => {
     const sale = await findByIdOrThrow(SaleModel, id, 'Sale', session);
     if (sale.status !== 'COMPLETED') throw appError(ErrorCode.BAD_USER_INPUT, `${sale.number} is already refunded.`);
-    const shift = await chargeOpenShift(session, actor, sale.payments, 'REFUND');
+    const shift = await refundThroughShift(session, sale.cashierId, sale.payments);
     for (const line of sale.lines) {
       await applyStockMovement(session, {
         variantId: line.variantId.toString(),
@@ -153,7 +160,7 @@ export async function refundSale(actor: UserDoc, id: string, input: unknown): Pr
       });
     }
     sale.status = 'REFUNDED';
-    sale.refund = { reason, actorId: actor._id, actorName: actor.name, shiftId: shift._id, refundedAt: new Date() };
+    sale.refund = { reason, actorId: actor._id, actorName: actor.name, shiftId: shift?._id ?? null, refundedAt: new Date() };
     // Saving a changed sale in the transaction makes a second refund racing this one conflict and retry,
     // when it sees REFUNDED and stops.
     await sale.save({ session });
@@ -177,13 +184,52 @@ export async function refundSale(actor: UserDoc, id: string, input: unknown): Pr
 
 /** Newest first. Without `seeAll` (a Cashier) only the person's own sales. */
 export async function listSales(actor: UserDoc, input: unknown, seeAll: boolean): Promise<Page<SaleDoc>> {
-  const { filter, first, after } = parseInput(listSalesSchema, input);
+  const { filter, first, offset } = parseInput(listSalesSchema, input);
+  return findPage(SaleModel, await salesQuery(actor, filter, seeAll), { first, offset });
+}
+
+/** The most customers a search looks among; a search that matches more is too loose to be useful anyway. */
+const SEARCHED_CUSTOMERS = 200;
+
+/** The sales a filter matches, within what the person may see. `search` matches the sale number or the customer's name or phone. */
+async function salesQuery(actor: UserDoc, filter: z.output<typeof saleFilterSchema>, seeAll: boolean): Promise<QueryFilter<SaleDoc>> {
   const query: QueryFilter<SaleDoc> = ownerScope('cashierId', actor, seeAll, filter?.cashierId);
   if (filter?.shiftId) query.shiftId = filter.shiftId;
   if (filter?.status) query.status = filter.status;
   const created = createdBetween(filter?.from, filter?.to);
   if (created) query.createdAt = created;
-  return findPage(SaleModel, query, { first, after });
+  if (filter?.search) {
+    const customers = await CustomerModel.find({ $or: customerSearchClauses(filter.search) }, { _id: 1 }).limit(SEARCHED_CUSTOMERS).lean();
+    query.$or = [{ number: searchPattern(filter.search) }, { customerId: { $in: customers.map((customer) => customer._id) } }];
+  }
+  return query;
+}
+
+export interface SalesSummary {
+  completedCount: number;
+  completedTotal: number;
+  shirtsSold: number;
+  refundedCount: number;
+  refundedTotal: number;
+}
+
+/** What the sales `listSales` would list add up to, over every page, completed and refunded apart. */
+export async function summarizeSales(actor: UserDoc, input: unknown, seeAll: boolean): Promise<SalesSummary> {
+  const { filter } = parseInput(summarySchema, input);
+  const rows = await SaleModel.aggregate<{ _id: SaleStatus; count: number; total: number; shirts: number }>([
+    // Cast as find would: ids given as text become ObjectIds, which an aggregation does not do by itself.
+    { $match: SaleModel.find().cast(SaleModel, await salesQuery(actor, filter, seeAll)) },
+    { $group: { _id: '$status', count: { $sum: 1 }, total: { $sum: '$total' }, shirts: { $sum: { $sum: '$lines.quantity' } } } },
+  ]);
+  const completed = rows.find((row) => row._id === 'COMPLETED');
+  const refunded = rows.find((row) => row._id === 'REFUNDED');
+  return {
+    completedCount: completed?.count ?? 0,
+    completedTotal: completed?.total ?? 0,
+    shirtsSold: completed?.shirts ?? 0,
+    refundedCount: refunded?.count ?? 0,
+    refundedTotal: refunded?.total ?? 0,
+  };
 }
 
 /** One sale; a Cashier gets NOT_FOUND for someone else's. */

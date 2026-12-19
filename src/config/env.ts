@@ -6,6 +6,12 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65_535).default(4000),
   MONGODB_URI: z.string().regex(/^mongodb(\+srv)?:\/\//, 'must start with mongodb:// or mongodb+srv://'),
   JWT_SECRET: z.string().min(32, 'must be at least 32 characters'),
+  // Set to true only behind a proxy (Caddy, nginx) that writes the device's address into X-Forwarded-For itself:
+  // the login limit then tells devices apart. Without such a proxy a browser could send any address it likes.
+  TRUST_PROXY: z.stringbool().default(false),
+  // The login cookie is sent over https only; on by default in production. Set false only for a shop server reached
+  // over plain http on the local network (http://localhost works either way).
+  COOKIE_SECURE: z.stringbool().optional(),
   // Design uploads go straight from the browser to Cloudinary; leave these out to turn uploads off.
   CLOUDINARY_CLOUD_NAME: z.string().regex(/^[\w-]+$/, 'letters, digits, - and _ only').optional(),
   CLOUDINARY_API_KEY: z.string().regex(/^\d+$/, 'digits only').optional(),

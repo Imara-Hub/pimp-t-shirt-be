@@ -7,10 +7,10 @@ export const ErrorCode = {
   NOT_FOUND: 'NOT_FOUND',
   /** Not enough stock for a sale, reservation or reduction. */
   INSUFFICIENT_STOCK: 'INSUFFICIENT_STOCK',
-  /** Selling or refunding needs an open shift: the money goes through a till. */
-  NO_OPEN_SHIFT: 'NO_OPEN_SHIFT',
   /** Too many tries from one address in a short time, e.g. logging in. */
   RATE_LIMITED: 'RATE_LIMITED',
+  /** An Owner or Manager still on a 4-digit PIN must choose a 6-digit one before anything else. */
+  PIN_CHANGE_REQUIRED: 'PIN_CHANGE_REQUIRED',
   INTERNAL_SERVER_ERROR: 'INTERNAL_SERVER_ERROR',
 } as const;
 
@@ -23,8 +23,8 @@ const PUBLIC_CODES: ReadonlySet<unknown> = new Set<ErrorCode>([
   ErrorCode.FORBIDDEN,
   ErrorCode.NOT_FOUND,
   ErrorCode.INSUFFICIENT_STOCK,
-  ErrorCode.NO_OPEN_SHIFT,
   ErrorCode.RATE_LIMITED,
+  ErrorCode.PIN_CHANGE_REQUIRED,
 ]);
 
 /** The one way to create an API error: a GraphQLError carrying one of our codes. */

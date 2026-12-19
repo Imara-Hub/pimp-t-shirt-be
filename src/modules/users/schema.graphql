@@ -13,6 +13,8 @@ type User {
   phone: String!
   role: Role!
   active: Boolean!
+  "True for an Owner or Manager still on a 4-digit PIN: they must choose a 6-digit one (changeMyPin) before anything else."
+  mustChangePin: Boolean!
   "Completed till sales since the 1st of this month, shop time. Owner only; null for others."
   salesThisMonth: StaffSales
   createdAt: DateTime!
@@ -29,12 +31,12 @@ input CreateUserInput {
   name: String!
   "Tanzanian mobile number, e.g. 0712345678."
   phone: String!
-  "4 or 6 digits."
+  "4 or 6 digits; 6 for Owners and Managers."
   pin: String!
   role: Role!
 }
 
-"Only the fields you send are changed. Setting a new PIN also unlocks the account and logs the user out of every device."
+"Only the fields you send are changed. Setting a new PIN also unlocks the account and logs the user out of every device. Owners and Managers need a 6-digit PIN, so making someone one needs a 6-digit PIN first."
 input UpdateUserInput {
   name: String
   phone: String

@@ -9,6 +9,7 @@ import {
   getPrintOrder,
   listPrintOrders,
   quotePrintOrder,
+  summarizePrintOrders,
 } from './service.ts';
 import { isOverdue, isUncollected } from './flags.ts';
 import { getPrintJob, listPrintJobs, logSpoilage, movePrintJob } from './production.ts';
@@ -25,11 +26,15 @@ export const printOrdersResolvers: Resolvers = {
   Query: {
     quotePrintOrder: (_parent, { input }, ctx) => {
       requirePermission(ctx, 'quotePrintOrder');
-      return quotePrintOrder(input, hasPermission(ctx, 'lowerDeposit'));
+      return quotePrintOrder(input);
     },
     printOrders: (_parent, args, ctx) => {
       requirePermission(ctx, 'printOrders');
       return listPrintOrders(args);
+    },
+    printOrderSummary: (_parent, _args, ctx) => {
+      requirePermission(ctx, 'printOrders');
+      return summarizePrintOrders();
     },
     printOrder: (_parent, { id }, ctx) => {
       requirePermission(ctx, 'printOrder');
@@ -46,7 +51,7 @@ export const printOrdersResolvers: Resolvers = {
   },
   Mutation: {
     createPrintOrder: (_parent, { input }, ctx) =>
-      createPrintOrder(requirePermission(ctx, 'createPrintOrder'), input, hasPermission(ctx, 'lowerDeposit')),
+      createPrintOrder(requirePermission(ctx, 'createPrintOrder'), input),
     addPrintOrderPayment: (_parent, { id, input }, ctx) =>
       addPrintOrderPayment(requirePermission(ctx, 'addPrintOrderPayment'), id, input),
     cancelPrintOrder: (_parent, { id, input }, ctx) =>
@@ -68,6 +73,7 @@ export const printOrdersResolvers: Resolvers = {
     ...PRODUCTION_FIELDS,
     history: (order) => order.job.history,
     misprints: (order) => order.job.misprints,
+    sheets: (order) => order.lines.find((line) => line.kind === 'DTF_SHEETS')?.quantity ?? 0,
   },
   Misprint: {
     wasteCost: (misprint, _args, ctx) => (hasPermission(ctx, 'viewCost') ? misprint.wasteCost : null),

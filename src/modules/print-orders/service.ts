@@ -6,10 +6,13 @@ import { findByIdOrThrow, findRequestRetry, runOncePerRequest } from '../../lib/
 import { appError, ErrorCode, notFound } from '../../lib/errors/errors.ts';
 import { createdBetween, findPage, pageArgs, type Page } from '../../lib/pagination/pagination.ts';
 import { fieldError, parseInput } from '../../lib/validation/validation.ts';
-import { PRINT_SIZES, SIZES, type PrintSize } from '../../shared/constants/catalogue.ts';
+import { PRINT_SIZES, SIZES } from '../../shared/constants/catalogue.ts';
 import type { PaymentMethod } from '../../shared/constants/payments.ts';
 import {
   DEFAULT_DEPOSIT_PERCENT,
+  DTF_SHEET_COST,
+  DTF_SHEET_PRICE,
+  MAX_DTF_SHEETS,
   PRINT_ORDER_STATUSES,
   PRINT_POSITIONS,
   PRINT_STAGES,
@@ -19,16 +22,17 @@ import { noteSchema } from '../../shared/schemas/note.ts';
 import { objectIdSchema } from '../../shared/schemas/object-id.ts';
 import { clientRequestIdSchema, paymentsSchema, sumAmounts } from '../../shared/schemas/payment.ts';
 import { distinct, quantitySchema } from '../../shared/schemas/quantity.ts';
-import { PrintPriceModel, ProductModel, type ProductDoc } from '../catalogue/model.ts';
+import { ProductModel, type ProductDoc } from '../catalogue/model.ts';
 import { getPricingSettings } from '../catalogue/service.ts';
 import { CustomerModel } from '../customers/model.ts';
 import type { PaymentRecord } from '../sales/model.ts';
-import { chargeOpenShift } from '../shifts/service.ts';
+import { chargeShift, refundThroughShift } from '../shifts/service.ts';
 import { VariantModel } from '../stock/model.ts';
 import { applyStockMovement } from '../stock/service.ts';
 import { colourKey, tidyColour } from '../stock/sku.ts';
 import type { UserDoc } from '../users/model.ts';
 import {
+  owingTotals,
   PrintOrderModel,
   type OrderPaymentRecord,
   type PrintLineRecord,
@@ -37,7 +41,7 @@ import {
 } from './model.ts';
 import { uncollectedBefore } from './flags.ts';
 
-/** What decides the price: the shirt, how many of each size, the prints, rush and the deposit share. */
+/** What decides the price: the shirt, how many of each size, the DTF sheets, rush and the deposit share. */
 const specSchema = z.object({
   productId: objectIdSchema,
   sizes: z
@@ -53,6 +57,11 @@ const specSchema = z.object({
     .array(z.object({ position: z.enum(PRINT_POSITIONS), printSize: z.enum(PRINT_SIZES) }))
     .min(1, 'add where the design goes')
     .refine(distinct('position'), 'print each position only once'),
+  sheets: z
+    .number()
+    .int('must be whole sheets')
+    .min(1, 'must be at least 1 sheet')
+    .max(MAX_DTF_SHEETS, `must be at most ${MAX_DTF_SHEETS} sheets`),
   rush: z.boolean().default(false),
   depositPercent: z.number().int('must be a whole number').min(0).max(100).default(DEFAULT_DEPOSIT_PERCENT),
 });
@@ -101,49 +110,13 @@ export interface Quote {
   depositDue: number;
 }
 
-/** Below this share up front, only the Owner or a Manager may take the order. */
-function checkDeposit(spec: Spec, canLowerDeposit: boolean): void {
-  if (spec.depositPercent < DEFAULT_DEPOSIT_PERCENT && !canLowerDeposit) {
-    throw fieldError(
-      'depositPercent',
-      `Only the Owner or a Manager can take less than ${DEFAULT_DEPOSIT_PERCENT}% up front.`,
-    );
-  }
-}
-
 /**
- * Prices an order from the catalogue. Each shirt costs its price plus its prints. Placements of the same print size
- * are charged in pairs at the 2-sided price, any one left over at the 1-sided price. The design fee and, for rush,
- * the rush fee are lines of their own.
+ * Prices an order: each shirt at its catalogue price, the DTF sheets the designs fill at the fixed sheet price, and
+ * the design fee and, for rush, the rush fee as lines of their own. Where the designs go does not change the price.
  */
 async function priceSpec(spec: Spec, session?: ClientSession): Promise<Quote> {
   const product = await findByIdOrThrow(ProductModel, spec.productId, 'Product', session);
   if (!product.active) throw fieldError('productId', `${product.name} is no longer sold.`);
-
-  const prices = await PrintPriceModel.find().session(session ?? null);
-  const priceOf = (printSize: PrintSize, sides: 1 | 2) => {
-    const price = prices.find((p) => p.printSize === printSize && p.sides === sides);
-    if (!price) {
-      throw fieldError('placements', `No price is set for an ${printSize} print on ${sides} side${sides === 1 ? '' : 's'}.`);
-    }
-    return price;
-  };
-  let printPrice = 0;
-  let printCost = 0;
-  for (const printSize of PRINT_SIZES) {
-    const count = spec.placements.filter((placement) => placement.printSize === printSize).length;
-    const pairs = Math.floor(count / 2);
-    if (pairs > 0) {
-      const twoSided = priceOf(printSize, 2);
-      printPrice += pairs * twoSided.price;
-      printCost += pairs * twoSided.cost;
-    }
-    if (count % 2 === 1) {
-      const oneSided = priceOf(printSize, 1);
-      printPrice += oneSided.price;
-      printCost += oneSided.cost;
-    }
-  }
 
   const lines: Quote['lines'] = [...spec.sizes]
     .sort((a, b) => SIZES.indexOf(a.size) - SIZES.indexOf(b.size))
@@ -153,9 +126,10 @@ async function priceSpec(spec: Spec, session?: ClientSession): Promise<Quote> {
       sku: null,
       size,
       quantity,
-      unitPrice: product.price + printPrice,
-      costAtSale: product.cost + printCost,
+      unitPrice: product.price,
+      costAtSale: product.cost,
     }));
+  lines.push({ kind: 'DTF_SHEETS', variantId: null, sku: null, size: null, quantity: spec.sheets, unitPrice: DTF_SHEET_PRICE, costAtSale: DTF_SHEET_COST });
   const { designFee, rushFee } = await getPricingSettings();
   if (designFee > 0) lines.push({ kind: 'DESIGN_FEE', variantId: null, sku: null, size: null, quantity: 1, unitPrice: designFee, costAtSale: 0 });
   if (spec.rush && rushFee > 0) lines.push({ kind: 'RUSH_FEE', variantId: null, sku: null, size: null, quantity: 1, unitPrice: rushFee, costAtSale: 0 });
@@ -165,31 +139,24 @@ async function priceSpec(spec: Spec, session?: ClientSession): Promise<Quote> {
 }
 
 /** The price and deposit the order would have, for the screen while it is being filled in. Nothing is saved. */
-export async function quotePrintOrder(input: unknown, canLowerDeposit: boolean): Promise<Quote> {
-  const spec = parseInput(specSchema, input);
-  checkDeposit(spec, canLowerDeposit);
-  return priceSpec(spec);
+export async function quotePrintOrder(input: unknown): Promise<Quote> {
+  return priceSpec(parseInput(specSchema, input));
 }
 
 /**
  * Takes a print order. In one transaction: the price from the catalogue, at least the deposit through the person's
- * open shift (no shift needed when nothing is paid), the shirts reserved so they cannot be sold, and the P- number.
+ * shift for today, the shirts reserved so they cannot be sold, and the P- number.
  * Idempotent on clientRequestId, like createSale.
  */
-export async function createPrintOrder(actor: UserDoc, input: unknown, canLowerDeposit: boolean): Promise<PrintOrderDoc> {
+export async function createPrintOrder(actor: UserDoc, input: unknown): Promise<PrintOrderDoc> {
   const data = parseInput(createPrintOrderSchema, input);
   return runOncePerRequest(
     () => findRequestRetry(PrintOrderModel, data.clientRequestId, { field: 'createdById', actor }),
-    () => takeOrder(actor, data, canLowerDeposit),
+    () => takeOrder(actor, data),
   );
 }
 
-async function takeOrder(
-  actor: UserDoc,
-  data: z.output<typeof createPrintOrderSchema>,
-  canLowerDeposit: boolean,
-): Promise<PrintOrderDoc> {
-  checkDeposit(data, canLowerDeposit);
+async function takeOrder(actor: UserDoc, data: z.output<typeof createPrintOrderSchema>): Promise<PrintOrderDoc> {
   if (data.dueDate.getTime() <= Date.now()) throw fieldError('dueDate', 'must be in the future');
   return mongoose.connection.transaction(async (session) => {
     const quote = await priceSpec(data, session);
@@ -261,7 +228,7 @@ async function takeOrder(
   });
 }
 
-/** Charges the payments to the person's open shift and returns them as kept on the order. */
+/** Charges the payments to the person's shift for today and returns them as kept on the order. */
 async function takePayments(
   session: ClientSession,
   actor: UserDoc,
@@ -269,7 +236,7 @@ async function takePayments(
   charge: 'SALE' | 'PAYMENT',
   clientRequestId: string | null = null,
 ): Promise<OrderPaymentRecord[]> {
-  const shift = await chargeOpenShift(session, actor, payments, charge);
+  const shift = await chargeShift(session, actor, payments, charge);
   const paidAt = new Date();
   return payments.map((payment) => ({
     ...payment,
@@ -281,7 +248,7 @@ async function takePayments(
   }));
 }
 
-/** Money toward an open order's balance, through the person's open shift. Never more than is left to pay. */
+/** Money toward an open order's balance, through the person's shift. Never more than is left to pay. */
 export async function addPrintOrderPayment(actor: UserDoc, id: string, input: unknown): Promise<PrintOrderDoc> {
   const { clientRequestId, payments } = parseInput(addPaymentSchema, input);
   return mongoose.connection.transaction(async (session) => {
@@ -341,8 +308,8 @@ export async function collectPrintOrder(actor: UserDoc, id: string, input: unkno
 }
 
 /**
- * Cancels an open order: the shirts are freed for sale and everything paid goes back out of the person's open shift,
- * by the methods it came in. Audited with the reason.
+ * Cancels an open order: the shirts are freed for sale and everything paid goes back, by the methods it came in, out of
+ * the drawer of the cashier who took the last payment (see refundThroughShift). Audited with the reason.
  */
 export async function cancelPrintOrder(actor: UserDoc, id: string, input: unknown): Promise<PrintOrderDoc> {
   const { reason } = parseInput(cancelSchema, input);
@@ -362,7 +329,8 @@ export async function cancelPrintOrder(actor: UserDoc, id: string, input: unknow
       });
     }
     const refunds = totalsByMethod(order.payments);
-    const shift = refunds.length > 0 ? await chargeOpenShift(session, actor, refunds, 'REFUND') : null;
+    const lastPayment = order.payments.at(-1);
+    const shift = lastPayment ? await refundThroughShift(session, lastPayment.cashierId, refunds) : null;
     order.status = 'CANCELLED';
     order.cancellation = {
       reason,
@@ -417,9 +385,28 @@ function totalsByMethod(payments: readonly PaymentRecord[]): PaymentRecord[] {
   return [...totals].map(([method, amount]) => ({ method, amount, reference: null }));
 }
 
+export interface PrintOrderSummary {
+  openCount: number;
+  readyCount: number;
+  lateCount: number;
+  owingCount: number;
+  owingTotal: number;
+}
+
+/** The open orders now: how many, how many are ready to hand over, how many are past due and not ready, and what they owe. */
+export async function summarizePrintOrders(now = new Date()): Promise<PrintOrderSummary> {
+  const [openCount, readyCount, lateCount, owing] = await Promise.all([
+    PrintOrderModel.countDocuments({ status: 'OPEN' }),
+    PrintOrderModel.countDocuments({ status: 'OPEN', 'job.stage': 'READY' }),
+    PrintOrderModel.countDocuments({ status: 'OPEN', 'job.stage': { $ne: 'READY' }, dueDate: { $lt: now } }),
+    owingTotals(),
+  ]);
+  return { openCount, readyCount, lateCount, owingCount: owing.count, owingTotal: owing.total };
+}
+
 /** Newest first. Everyone who takes payment sees every order: any of them may take the balance or hand it over. */
 export async function listPrintOrders(input: unknown): Promise<Page<PrintOrderDoc>> {
-  const { filter, first, after } = parseInput(listSchema, input);
+  const { filter, first, offset } = parseInput(listSchema, input);
   const query: QueryFilter<PrintOrderDoc> = {};
   if (filter?.status) query.status = filter.status;
   if (filter?.customerId) query.customerId = filter.customerId;
@@ -431,7 +418,7 @@ export async function listPrintOrders(input: unknown): Promise<Page<PrintOrderDo
   }
   const created = createdBetween(filter?.from, filter?.to);
   if (created) query.createdAt = created;
-  return findPage(PrintOrderModel, query, { first, after });
+  return findPage(PrintOrderModel, query, { first, offset });
 }
 
 export function getPrintOrder(id: string): Promise<PrintOrderDoc> {

@@ -19,8 +19,10 @@ enum PrintStage {
 }
 
 enum PrintLineKind {
-  "Shirts of one size, each with all the order's prints."
+  "Plain shirts of one size."
   SHIRT
+  "The DTF sheets (57 × 100 cm) the order's designs are printed on; quantity is the number of sheets."
+  DTF_SHEETS
   DESIGN_FEE
   RUSH_FEE
 }
@@ -38,7 +40,7 @@ type PrintOrderLine {
   "SHIRT lines only, once the order is taken."
   sku: String
   quantity: Int!
-  "For a SHIRT line: the shirt plus all its prints."
+  "For a SHIRT line the shirt; for DTF_SHEETS one sheet."
   unitPrice: Money!
   "unitPrice × quantity."
   lineTotal: Money!
@@ -77,7 +79,7 @@ type Misprint {
   sku: String!
   quantity: Int!
   reason: String!
-  "Shirt plus print cost of the ruined shirts. Owner and Manager only; null for others."
+  "What the ruined shirts cost the shop. Owner and Manager only; null for others."
   wasteCost: Money
   actorName: String!
   at: DateTime!
@@ -98,6 +100,8 @@ type PrintJob {
   sizes: [PrintSizeQuantity!]!
   shirtCount: Int!
   placements: [PrintPlacement!]!
+  "DTF sheets to print. 0 for orders taken before printing was priced by the sheet."
+  sheets: Int!
   designUrl: String
   notes: String
   dueDate: DateTime!
@@ -150,9 +154,22 @@ type PrintOrder {
   createdAt: DateTime!
 }
 
+"Open print orders now."
+type PrintOrderSummary {
+  openCount: Int!
+  "Printed and checked, waiting for the customer."
+  readyCount: Int!
+  "Past their due time and not ready yet."
+  lateCount: Int!
+  "Open orders that still owe money, and how much in all."
+  owingCount: Int!
+  owingTotal: Money!
+}
+
 type PrintOrderPage {
   items: [PrintOrder!]!
-  nextCursor: ID
+  "How many match, over every page."
+  total: Int!
 }
 
 "The price an order would have. Nothing is saved."
@@ -176,10 +193,12 @@ input PrintOrderQuoteInput {
   productId: ID!
   "Each size once."
   sizes: [PrintSizeQuantityInput!]!
-  "Each position once. Placements of the same print size are charged in pairs at the 2-sided price."
+  "Each position once. Tells the workshop where the designs go; does not change the price."
   placements: [PrintPlacementInput!]!
+  "Whole DTF sheets (57 × 100 cm) the designs fill, at TZS 15,000 each."
+  sheets: Int!
   rush: Boolean! = false
-  "Below 50 needs the Owner or a Manager."
+  "Share of the total taken up front: 50 unless agreed otherwise with the customer."
   depositPercent: Int! = 50
 }
 
@@ -192,6 +211,8 @@ input CreatePrintOrderInput {
   colour: String!
   sizes: [PrintSizeQuantityInput!]!
   placements: [PrintPlacementInput!]!
+  "Whole DTF sheets (57 × 100 cm) the designs fill, at TZS 15,000 each."
+  sheets: Int!
   "Link to the design file, http or https."
   designUrl: String
   notes: String
@@ -264,7 +285,9 @@ extend type Customer {
 type Query {
   quotePrintOrder(input: PrintOrderQuoteInput!): PrintOrderQuote!
   "Newest first."
-  printOrders(filter: PrintOrderFilter, first: Int! = 50, after: ID): PrintOrderPage!
+  printOrders(filter: PrintOrderFilter, first: Int! = 50, offset: Int! = 0): PrintOrderPage!
+  "Owner, Manager and Cashier."
+  printOrderSummary: PrintOrderSummary!
   printOrder(id: ID!): PrintOrder!
   "Open orders for the workshop: rush first, then the earliest due."
   printJobs(filter: PrintJobFilter): [PrintJob!]!
@@ -272,11 +295,11 @@ type Query {
 }
 
 type Mutation {
-  "Reserves the shirts (INSUFFICIENT_STOCK if short). Payments go through your open shift (NO_OPEN_SHIFT otherwise)."
+  "Reserves the shirts (INSUFFICIENT_STOCK if short). Cashier; payments go through your shift for today."
   createPrintOrder(input: CreatePrintOrderInput!): PrintOrder!
-  "Pays toward the balance through your open shift."
+  "Cashier: pays toward the balance through your shift for today."
   addPrintOrderPayment(id: ID!, input: AddPrintOrderPaymentInput!): PrintOrder!
-  "Owner and Manager, while the job is still WAITING. Frees the shirts and pays everything back out of your open shift."
+  "Owner and Manager, while the job is still WAITING. Frees the shirts and pays everything back out of the drawer of the cashier who took the last payment, if their shift for today is open."
   cancelPrintOrder(id: ID!, input: CancelPrintOrderInput!): PrintOrder!
   "Hands a READY order over. Whatever is left to pay must be paid here or before; the shirts leave the shelf as sold."
   collectPrintOrder(id: ID!, input: CollectPrintOrderInput): PrintOrder!

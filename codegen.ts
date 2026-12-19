@@ -17,7 +17,6 @@ const config: CodegenConfig = {
           StaffSales: '../modules/sales/service.ts#SalesTotals',
           AuditLogEntry: '../modules/audit/model.ts#AuditLogDoc',
           Product: '../modules/catalogue/model.ts#ProductDoc',
-          PrintPrice: '../modules/catalogue/model.ts#PrintPriceDoc',
           Variant: '../modules/stock/model.ts#VariantDoc',
           Shift: '../modules/shifts/model.ts#ShiftDoc',
           Sale: '../modules/sales/model.ts#SaleDoc',

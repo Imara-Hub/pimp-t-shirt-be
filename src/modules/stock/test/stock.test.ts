@@ -41,10 +41,10 @@ const LOW_STOCK = /* GraphQL */ `
   query { lowStock { ${VARIANT_FIELDS} } }
 `;
 const MOVEMENTS = /* GraphQL */ `
-  query ($filter: StockMovementFilter, $first: Int, $after: ID) {
-    stockMovements(filter: $filter, first: $first, after: $after) {
+  query ($filter: StockMovementFilter, $first: Int, $offset: Int) {
+    stockMovements(filter: $filter, first: $first, offset: $offset) {
       items { sku reason quantity onHandAfter reservedAfter note actorName variant { sku } }
-      nextCursor
+      total
     }
   }
 `;
@@ -393,7 +393,7 @@ describe('stockMovements', () => {
     await adjust({ variantId: black.id, reason: 'SPOILAGE', quantity: 1, note: 'Hole' });
     await move(black.id, 'RESERVE', 2);
 
-    type Page = { stockMovements: { items: Record<string, unknown>[]; nextCursor: string | null } };
+    type Page = { stockMovements: { items: Record<string, unknown>[]; total: number } };
     const first = await asManager<Page>(MOVEMENTS, { filter: { variantId: black.id }, first: 2 });
     expect(first.data?.stockMovements.items).toEqual([
       expect.objectContaining({ reason: 'RESERVE', quantity: 2, onHandAfter: 9, reservedAfter: 2 }),
@@ -409,11 +409,11 @@ describe('stockMovements', () => {
     const rest = await asManager<Page>(MOVEMENTS, {
       filter: { variantId: black.id },
       first: 2,
-      after: first.data?.stockMovements.nextCursor,
+      offset: 2,
     });
     expect(rest.data?.stockMovements).toEqual({
       items: [expect.objectContaining({ reason: 'RECEIVE', quantity: 10, sku: 'RN1-BLACK-M' })],
-      nextCursor: null,
+      total: 3,
     });
 
     const receipts = await asManager<Page>(MOVEMENTS, { filter: { productId, reason: 'RECEIVE' } });

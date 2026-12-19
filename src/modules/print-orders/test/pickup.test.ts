@@ -5,7 +5,7 @@ import { createTestUser, type TestUser } from '../../../test/factories.ts';
 import { execute } from '../../../test/graphql.ts';
 import { itEnforcesPermissions } from '../../../test/permissions.ts';
 import { createPrintShop, printOrderInput, type PrintShop } from '../../../test/print-shop.ts';
-import { openTestShift } from '../../../test/shifts.ts';
+import { startTestShift } from '../../../test/shifts.ts';
 import { ShiftModel } from '../../shifts/model.ts';
 import { VariantModel } from '../../stock/model.ts';
 import { PrintOrderModel } from '../model.ts';
@@ -42,7 +42,7 @@ beforeEach(async () => {
   manager = await createTestUser('MANAGER', { name: 'Baraka Mollel' });
   cashier = await createTestUser('CASHIER', { name: 'Asha Juma' });
   shop = await createPrintShop(manager.user);
-  await openTestShift(cashier.token);
+  await startTestShift(cashier.token);
 });
 
 const as = <TData = Record<string, OrderView>>(user: TestUser, query: string, variables?: Record<string, unknown>) =>
@@ -61,18 +61,52 @@ async function order(ready = true): Promise<OrderView> {
 
 const variant = (id: string) => VariantModel.findById(id).lean().orFail();
 
+const SUMMARY = /* GraphQL */ `query { printOrderSummary { openCount readyCount lateCount owingCount owingTotal } }`;
+const CUSTOMER_SUMMARY = /* GraphQL */ `query { customerSummary { total newThisMonth owingCount owingTotal } }`;
+
+describe('the summaries above the lists', () => {
+  it('count the open, ready and late orders, and who still owes how much', async () => {
+    // A: ready, half paid. B: still waiting and past due, half paid. C: collected and paid in full.
+    await order();
+    const late = await order(false);
+    await PrintOrderModel.updateOne({ _id: late.id }, { dueDate: new Date(Date.now() - 3_600_000) });
+    const done = await order();
+    expect((await as(cashier, COLLECT, { id: done.id, input: { payments: [{ method: 'CASH', amount: 55_000 }] } })).errors).toBeUndefined();
+
+    expect((await as(cashier, SUMMARY)).data?.printOrderSummary).toEqual({
+      openCount: 2,
+      readyCount: 1,
+      lateCount: 1,
+      owingCount: 2,
+      owingTotal: 110_000,
+    });
+    // One customer, added this month, owing on both open orders.
+    expect((await as(cashier, CUSTOMER_SUMMARY)).data?.customerSummary).toEqual({
+      total: 1,
+      newThisMonth: 1,
+      owingCount: 1,
+      owingTotal: 110_000,
+    });
+  });
+
+  itEnforcesPermissions([
+    { permission: 'printOrders', query: SUMMARY },
+    { permission: 'customers', query: CUSTOMER_SUMMARY },
+  ]);
+});
+
 describe('collectPrintOrder', () => {
   it('takes the balance, sells the held shirts and closes the order', async () => {
     const { id } = await order();
     const short = await as(cashier, COLLECT, { id, input: { payments: [{ method: 'CASH', amount: 50_000 }] } });
     expect(short.errors?.[0]?.extensions?.issues).toEqual([
-      { path: 'payments', message: '2000 is still to pay: take the full balance before handing it over.' },
+      { path: 'payments', message: '5000 is still to pay: take the full balance before handing it over.' },
     ]);
 
-    const result = await as(cashier, COLLECT, { id, input: { payments: [{ method: 'MPESA', amount: 52_000, reference: 'QK1' }] } });
+    const result = await as(cashier, COLLECT, { id, input: { payments: [{ method: 'MPESA', amount: 55_000, reference: 'QK1' }] } });
     expect(result.data?.collectPrintOrder).toMatchObject({
       status: 'COLLECTED',
-      paid: 104_000,
+      paid: 110_000,
       balance: 0,
       collected: { actorName: 'Asha Juma' },
       customer: { balanceOwed: 0 },
@@ -81,7 +115,7 @@ describe('collectPrintOrder', () => {
     expect(await variant(shop.largeId)).toMatchObject({ onHand: 4, reserved: 0 });
     const shift = await ShiftModel.findOne({ userId: cashier.user._id }).lean().orFail();
     expect(shift.salesCount).toBe(1);
-    expect(shift.takings).toMatchObject({ CASH: 52_000, MPESA: 52_000 });
+    expect(shift.takings).toMatchObject({ CASH: 55_000, MPESA: 55_000 });
 
     expect((await as(cashier, COLLECT, { id })).errors?.[0]?.message).toBe('P-000001 is already collected.');
     expect((await as(manager, JOBS)).data).toEqual({ printJobs: [] });
@@ -94,7 +128,7 @@ describe('collectPrintOrder', () => {
     );
     await as(cashier, /* GraphQL */ `mutation ($id: ID!, $input: AddPrintOrderPaymentInput!) { addPrintOrderPayment(id: $id, input: $input) { id } }`, {
       id: waiting.id,
-      input: { clientRequestId: randomUUID(), payments: [{ method: 'CASH', amount: 52_000 }] },
+      input: { clientRequestId: randomUUID(), payments: [{ method: 'CASH', amount: 55_000 }] },
     });
     for (const stage of ['PRINTING', 'QUALITY_CHECK', 'READY']) await as(manager, MOVE, { id: waiting.id, input: { stage } });
     expect((await as(cashier, COLLECT, { id: waiting.id })).data?.collectPrintOrder).toMatchObject({ status: 'COLLECTED' });

@@ -31,12 +31,6 @@ const CREATE_PRODUCT = /* GraphQL */ `
 const UPDATE_PRODUCT = /* GraphQL */ `
   mutation ($id: ID!, $input: UpdateProductInput!) { updateProduct(id: $id, input: $input) { ${PRODUCT_FIELDS} } }
 `;
-const PRINT_PRICES = /* GraphQL */ `
-  query { printPrices { printSize sides price cost } }
-`;
-const SET_PRINT_PRICE = /* GraphQL */ `
-  mutation ($input: SetPrintPriceInput!) { setPrintPrice(input: $input) { printSize sides price cost } }
-`;
 const PRICING = /* GraphQL */ `
   query { pricingSettings { designFee rushFee } }
 `;
@@ -123,20 +117,17 @@ describe('products', () => {
   });
 
   it.each([
-    ['OWNER', 8_000, 800],
-    ['MANAGER', 8_000, 800],
-    ['CASHIER', null, null],
-    ['PRINT_OPERATOR', null, null],
-  ] as const)('shows costs to %s: %s', async (role, productCost, printCost) => {
+    ['OWNER', 8_000],
+    ['MANAGER', 8_000],
+    ['CASHIER', null],
+    ['PRINT_OPERATOR', null],
+  ] as const)('shows costs to %s: %s', async (role, productCost) => {
     await createProduct();
-    await asManager(SET_PRINT_PRICE, { input: { printSize: 'A6', sides: 1, price: 3_000, cost: 800 } });
     const { token } = await createTestUser(role);
 
     const products = await execute<{ products: ProductView[] }>(PRODUCTS, { token });
-    const prints = await execute<{ printPrices: { cost: number | null }[] }>(PRINT_PRICES, { token });
 
     expect(products.data?.products[0]?.cost).toBe(productCost);
-    expect(prints.data?.printPrices[0]?.cost).toBe(printCost);
   });
 
   it('gives NOT_FOUND for an unknown or malformed id', async () => {
@@ -171,41 +162,6 @@ describe('products', () => {
   });
 });
 
-describe('print prices', () => {
-  it('sets, replaces and lists print prices by size then sides', async () => {
-    await asManager(SET_PRINT_PRICE, { input: { printSize: 'A3', sides: 1, price: 12_000, cost: 4_000 } });
-    await asManager(SET_PRINT_PRICE, { input: { printSize: 'A6', sides: 2, price: 6_000, cost: 1_500 } });
-    await asManager(SET_PRINT_PRICE, { input: { printSize: 'A6', sides: 1, price: 3_000, cost: 800 } });
-    await asManager(SET_PRINT_PRICE, { input: { printSize: 'A6', sides: 1, price: 3_500, cost: 800 } });
-
-    const result = await asManager<{ printPrices: unknown[] }>(PRINT_PRICES);
-
-    expect(result.data?.printPrices).toEqual([
-      { printSize: 'A6', sides: 1, price: 3_500, cost: 800 },
-      { printSize: 'A6', sides: 2, price: 6_000, cost: 1_500 },
-      { printSize: 'A3', sides: 1, price: 12_000, cost: 4_000 },
-    ]);
-    const entries = await AuditLogModel.find({ action: 'PRINT_PRICE_SET' }).sort({ _id: 1 });
-    expect(entries).toHaveLength(4);
-    expect(entries.at(-1)?.toObject().changes).toEqual([{ field: 'price', from: '3000', to: '3500' }]);
-    expect(entries.at(-1)?.reason).toBe('A6, 1 side');
-  });
-
-  it('keeps one row when the same price is set at the same moment', async () => {
-    const input = { printSize: 'A4', sides: 1, price: 9_000, cost: 3_000 };
-    const results = await Promise.all(Array.from({ length: 4 }, () => asManager(SET_PRINT_PRICE, { input })));
-
-    expect(results.every((result) => result.errors === undefined)).toBe(true);
-    expect((await asManager<{ printPrices: unknown[] }>(PRINT_PRICES)).data?.printPrices).toHaveLength(1);
-  });
-
-  it('rejects sides other than 1 or 2', async () => {
-    const result = await asManager(SET_PRINT_PRICE, { input: { printSize: 'A4', sides: 3, price: 1, cost: 1 } });
-    expect(errorCode(result)).toBe('BAD_USER_INPUT');
-    expect(result.errors?.[0]?.message).toContain('sides: must be 1 or 2');
-  });
-});
-
 describe('pricing settings', () => {
   it('starts at 0, changes only the fees sent, and audits each change', async () => {
     expect((await asManager(PRICING)).data?.pricingSettings).toEqual({ designFee: 0, rushFee: 0 });
@@ -231,15 +187,9 @@ describe('catalogue permissions', () => {
   itEnforcesPermissions([
     { permission: 'products', query: PRODUCTS },
     { permission: 'product', query: PRODUCT, variables: { id: unknownId } },
-    { permission: 'printPrices', query: PRINT_PRICES },
     { permission: 'pricingSettings', query: PRICING },
     { permission: 'createProduct', query: CREATE_PRODUCT, variables: { input: roundNeck } },
     { permission: 'updateProduct', query: UPDATE_PRODUCT, variables: { id: unknownId, input: { price: 1 } } },
-    {
-      permission: 'setPrintPrice',
-      query: SET_PRINT_PRICE,
-      variables: { input: { printSize: 'A4', sides: 1, price: 1, cost: 1 } },
-    },
     { permission: 'updatePricingSettings', query: UPDATE_PRICING, variables: { input: { rushFee: 1 } } },
   ]);
 });

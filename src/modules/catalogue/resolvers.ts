@@ -4,9 +4,7 @@ import {
   createProduct,
   getPricingSettings,
   getProduct,
-  listPrintPrices,
   listProducts,
-  setPrintPrice,
   updatePricingSettings,
   updateProduct,
 } from './service.ts';
@@ -21,10 +19,6 @@ export const catalogueResolvers: Resolvers = {
       requirePermission(ctx, 'product');
       return getProduct(id);
     },
-    printPrices: (_parent, _args, ctx) => {
-      requirePermission(ctx, 'printPrices');
-      return listPrintPrices();
-    },
     pricingSettings: (_parent, _args, ctx) => {
       requirePermission(ctx, 'pricingSettings');
       return getPricingSettings();
@@ -34,9 +28,6 @@ export const catalogueResolvers: Resolvers = {
   Product: {
     cost: (product, _args, ctx) => (hasPermission(ctx, 'viewCost') ? product.cost : null),
   },
-  PrintPrice: {
-    cost: (price, _args, ctx) => (hasPermission(ctx, 'viewCost') ? price.cost : null),
-  },
   Mutation: {
     createProduct: (_parent, { input }, ctx) => {
       const actor = requirePermission(ctx, 'createProduct');
@@ -45,10 +36,6 @@ export const catalogueResolvers: Resolvers = {
     updateProduct: (_parent, { id, input }, ctx) => {
       const actor = requirePermission(ctx, 'updateProduct');
       return updateProduct(actor, id, input);
-    },
-    setPrintPrice: (_parent, { input }, ctx) => {
-      const actor = requirePermission(ctx, 'setPrintPrice');
-      return setPrintPrice(actor, input);
     },
     updatePricingSettings: (_parent, { input }, ctx) => {
       const actor = requirePermission(ctx, 'updatePricingSettings');

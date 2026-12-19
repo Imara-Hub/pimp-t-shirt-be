@@ -68,11 +68,11 @@ input AuditLogFilter {
 type AuditLogPage {
   "Newest first."
   items: [AuditLogEntry!]!
-  "Pass as `after` to get the next page; null on the last page."
-  nextCursor: ID
+  "How many match, over every page."
+  total: Int!
 }
 
 type Query {
   "Owner only. `first` is 1 to 200."
-  auditLog(filter: AuditLogFilter, first: Int = 50, after: ID): AuditLogPage!
+  auditLog(filter: AuditLogFilter, first: Int! = 50, offset: Int! = 0): AuditLogPage!
 }

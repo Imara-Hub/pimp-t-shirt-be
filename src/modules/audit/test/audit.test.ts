@@ -22,14 +22,14 @@ interface EntryView {
 }
 
 interface AuditLogData {
-  auditLog: { items: EntryView[]; nextCursor: string | null };
+  auditLog: { items: EntryView[]; total: number };
 }
 
 const AUDIT_LOG = /* GraphQL */ `
-  query ($filter: AuditLogFilter, $first: Int, $after: ID) {
-    auditLog(filter: $filter, first: $first, after: $after) {
+  query ($filter: AuditLogFilter, $first: Int!, $offset: Int) {
+    auditLog(filter: $filter, first: $first, offset: $offset) {
       items { id actorId actorName action entityType entityId changes { field from to } reason createdAt }
-      nextCursor
+      total
     }
   }
 `;
@@ -151,7 +151,7 @@ describe('audit entries for staff changes', () => {
 
     const entries = await entriesFor(user.id);
     expect(entries).toHaveLength(1);
-    expect(entries[0]).toMatchObject({ action: 'USER_LOCKED', actorName: 'SYSTEM', reason: '5 wrong PINs in a row' });
+    expect(entries[0]).toMatchObject({ action: 'USER_LOCKED', actorName: 'SYSTEM', reason: '5 wrong PINs in a row: locked for 15 minutes' });
   });
 
   it('never lets two Owners remove each other at the same moment', async () => {
@@ -179,21 +179,22 @@ describe('auditLog query', () => {
     return execute<AuditLogData>(AUDIT_LOG, { token: owner.token, variables });
   }
 
-  it('lists entries newest first and pages through them with the cursor', async () => {
+  it('lists entries newest first, a page at a time, with how many there are', async () => {
     const { user } = await createTestUser('CASHIER', { name: 'n0' });
     for (const name of ['n1', 'n2', 'n3', 'n4']) {
       await updateUser(owner.user, user.id, { name });
     }
 
     const page1 = await query({ first: 3 });
-    const page2 = await query({ first: 3, after: page1.data?.auditLog.nextCursor });
+    const page2 = await query({ first: 3, offset: 3 });
 
     const names = [...(page1.data?.auditLog.items ?? []), ...(page2.data?.auditLog.items ?? [])].map(
       (entry) => entry.changes.find((change) => change.field === 'name')?.to,
     );
     expect(names).toEqual(['n4', 'n3', 'n2', 'n1', 'n0']);
     expect(page1.data?.auditLog.items[0]).toMatchObject({ actorId: owner.user.id, entityId: user.id });
-    expect(page2.data?.auditLog.nextCursor).toBeNull();
+    expect(page1.data?.auditLog.total).toBe(5);
+    expect(page2.data?.auditLog.items).toHaveLength(2);
   });
 
   it('filters by entity, actor, action and date range', async () => {
@@ -215,7 +216,7 @@ describe('auditLog query', () => {
   it.each([
     [{ first: 0 }],
     [{ first: 201 }],
-    [{ first: 10, after: 'nope' }],
+    [{ first: 10, offset: -1 }],
     [{ first: 10, filter: { entityId: 'nope' } }],
     [{ first: 10, filter: { from: '2026-12-15T00:00:00Z', to: '2026-12-14T00:00:00Z' } }],
   ])('rejects bad paging or filters: %j', async (variables) => {

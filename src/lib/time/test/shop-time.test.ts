@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextDate, shopDate, shopDayStart, startOfShopMonth } from '../shop-time.ts';
+import { isCalendarDate, nextDate, shopDate, shopDayStart, startOfShopMonth } from '../shop-time.ts';
 
 describe('startOfShopMonth', () => {
   it('is midnight on the 1st in Tanzania, even when it is still the previous month in UTC', () => {
@@ -20,5 +20,14 @@ describe('shop days', () => {
     expect(shopDayStart('2026-12-17').toISOString()).toBe('2026-12-16T21:00:00.000Z');
     expect(nextDate('2026-02-28')).toBe('2026-03-01');
     expect(nextDate('2026-12-31')).toBe('2027-01-01');
+  });
+});
+
+describe('isCalendarDate', () => {
+  it('passes days that exist and refuses the ones that do not', () => {
+    for (const date of ['2026-12-19', '2028-02-29', '2026-01-31']) expect(isCalendarDate(date)).toBe(true);
+    for (const date of ['2026-02-29', '2026-02-30', '2026-04-31', '2026-13-01', '2026-00-10', '2026-12-00']) {
+      expect(isCalendarDate(date)).toBe(false);
+    }
   });
 });

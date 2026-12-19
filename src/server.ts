@@ -2,7 +2,7 @@ import { createApp } from './app.ts';
 import { connectDb, disconnectDb } from './config/db.ts';
 import { env } from './config/env.ts';
 
-const app = createApp({ isDev: env.NODE_ENV !== 'production' });
+const app = createApp({ isDev: env.NODE_ENV !== 'production', trustProxy: env.TRUST_PROXY });
 
 await connectDb(env.MONGODB_URI);
 

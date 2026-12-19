@@ -6,8 +6,6 @@ import { findByIdOrThrow } from '../../lib/db/find.ts';
 import { searchPattern, searchSchema } from '../../lib/search/search.ts';
 import { hasChanges, parseInput } from '../../lib/validation/validation.ts';
 import {
-  PRINT_SIDES,
-  PRINT_SIZES,
   PRODUCT_CODE_PREFIX,
   PRODUCT_TYPES,
 } from '../../shared/constants/catalogue.ts';
@@ -17,9 +15,7 @@ import type { UserDoc } from '../users/model.ts';
 import {
   PRICING_KEY,
   PricingSettingsModel,
-  PrintPriceModel,
   ProductModel,
-  type PrintPriceDoc,
   type ProductDoc,
 } from './model.ts';
 
@@ -48,13 +44,6 @@ const updateProductSchema = z
     active: z.boolean().nullish(),
   })
   .refine(hasChanges, 'nothing to update');
-
-const setPrintPriceSchema = z.object({
-  printSize: z.enum(PRINT_SIZES),
-  sides: z.union(PRINT_SIDES.map((sides) => z.literal(sides)), { error: 'must be 1 or 2' }),
-  price: moneySchema,
-  cost: moneySchema,
-});
 
 const updatePricingSchema = z
   .object({ designFee: moneySchema.nullish(), rushFee: moneySchema.nullish() })
@@ -135,44 +124,6 @@ export async function updateProduct(actor: UserDoc, id: string, input: unknown):
       session,
     );
     return product;
-  });
-}
-
-export async function listPrintPrices(): Promise<PrintPriceDoc[]> {
-  const prices = await PrintPriceModel.find().exec();
-  const order = (price: PrintPriceDoc) => PRINT_SIZES.indexOf(price.printSize) * 10 + price.sides;
-  return prices.sort((a, b) => order(a) - order(b));
-}
-
-export async function setPrintPrice(actor: UserDoc, input: unknown): Promise<PrintPriceDoc> {
-  const { printSize, sides, price, cost } = parseInput(setPrintPriceSchema, input);
-  return mongoose.connection.transaction(async (session) => {
-    const before = await PrintPriceModel.findOne({ printSize, sides }).session(session);
-    // Two first-time sets at once conflict inside their transactions, and the retried one updates.
-    const saved = await PrintPriceModel.findOneAndUpdate(
-      { printSize, sides },
-      { $set: { price, cost } },
-      { upsert: true, returnDocument: 'after', session },
-    );
-    if (!saved) throw new Error('Print price was not saved.');
-    const audited = auditChanges([
-      ['price', before?.price, price],
-      ['cost', before?.cost, cost],
-    ]);
-    if (audited.length > 0) {
-      await recordAudit(
-        {
-          actor,
-          action: 'PRINT_PRICE_SET',
-          entityType: 'PRINT_PRICE',
-          entityId: saved._id,
-          changes: audited,
-          reason: `${printSize}, ${sides} side${sides === 1 ? '' : 's'}`,
-        },
-        session,
-      );
-    }
-    return saved;
   });
 }
 

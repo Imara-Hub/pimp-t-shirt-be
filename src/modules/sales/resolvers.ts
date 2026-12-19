@@ -1,10 +1,12 @@
 import { hasPermission, requirePermission } from '../../graphql/guards.ts';
 import type { Resolvers } from '../../types/graphql.ts';
-import { createSale, getSale, listSales, refundSale } from './service.ts';
+import { createSale, getSale, listSales, refundSale, summarizeSales } from './service.ts';
 
 export const salesResolvers: Resolvers = {
   Query: {
     sales: (_parent, args, ctx) => listSales(requirePermission(ctx, 'sales'), args, hasPermission(ctx, 'viewAllSales')),
+    salesSummary: (_parent, args, ctx) =>
+      summarizeSales(requirePermission(ctx, 'sales'), args, hasPermission(ctx, 'viewAllSales')),
     sale: (_parent, { id }, ctx) => getSale(requirePermission(ctx, 'sale'), id, hasPermission(ctx, 'viewAllSales')),
   },
   Mutation: {

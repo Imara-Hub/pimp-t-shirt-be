@@ -258,12 +258,12 @@ const stockMovementsSchema = z.object({
 });
 
 export async function listStockMovements(input: unknown): Promise<Page<StockMovementDoc>> {
-  const { filter, first, after } = parseInput(stockMovementsSchema, input);
+  const { filter, first, offset } = parseInput(stockMovementsSchema, input);
   const query: QueryFilter<StockMovementDoc> = {};
   if (filter?.variantId) query.variantId = filter.variantId;
   if (filter?.productId) query.productId = filter.productId;
   if (filter?.reason) query.reason = filter.reason;
-  return findPage(StockMovementModel, query, { first, after });
+  return findPage(StockMovementModel, query, { first, offset });
 }
 
 /** Shirts that can still be sold or reserved. */

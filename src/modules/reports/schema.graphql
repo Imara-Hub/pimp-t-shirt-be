@@ -50,6 +50,18 @@ type StockSummary {
   priceValue: Money!
 }
 
+type ProductSold {
+  productName: String!
+  quantity: Int!
+}
+
+"Till sales made in one hour of the shop's clock."
+type HourSales {
+  "0 to 23."
+  hour: Int!
+  salesCount: Int!
+}
+
 type Report {
   from: String!
   to: String!
@@ -58,6 +70,16 @@ type Report {
   "Net money by payment method; methods not used are left out."
   byMethod: [PaymentTotal!]!
   margin: ReportMargin!
+  "Shirts handed over in the range: till sales not refunded, and the shirts of print orders collected."
+  shirtsSold: Int!
+  "The 5 products with the most shirts handed over, most first, counted like shirtsSold."
+  topSellers: [ProductSold!]!
+  "Till sales made (refunded or not) by hour, only the hours that had any, earliest first."
+  byHour: [HourSales!]!
+  "The largest till sale not refunded; 0 when there were none."
+  biggestSale: Money!
+  "Print orders taken in the range, whatever happened to them since."
+  printOrdersTaken: Int!
   unpaid: UnpaidBalances!
   stock: StockSummary!
   "Shifts closed in the range, oldest first."

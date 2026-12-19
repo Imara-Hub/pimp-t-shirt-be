@@ -8,7 +8,7 @@ describe('Express app', () => {
   let url: string;
 
   beforeAll(async () => {
-    server = createApp({ isDev: false }).listen(0);
+    server = createApp({ isDev: false, trustProxy: false }).listen(0);
     await new Promise<void>((resolve) => server.once('listening', resolve));
     url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/graphql`;
   });

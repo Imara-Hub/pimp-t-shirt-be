@@ -5,7 +5,7 @@ import { createTestUser, type TestStock, type TestUser } from '../../../test/fac
 import { errorCode, execute } from '../../../test/graphql.ts';
 import { itEnforcesPermissions } from '../../../test/permissions.ts';
 import { createPrintShop, printOrderInput, type PrintShop } from '../../../test/print-shop.ts';
-import { openTestShift } from '../../../test/shifts.ts';
+import { startTestShift } from '../../../test/shifts.ts';
 import { AuditLogModel } from '../../audit/model.ts';
 import { ShiftModel } from '../../shifts/model.ts';
 import { StockMovementModel, VariantModel } from '../../stock/model.ts';
@@ -44,7 +44,7 @@ const CANCEL = /* GraphQL */ `
   mutation ($id: ID!, $input: CancelPrintOrderInput!) { cancelPrintOrder(id: $id, input: $input) { ${ORDER_FIELDS} } }
 `;
 const ORDERS = /* GraphQL */ `
-  query ($filter: PrintOrderFilter) { printOrders(filter: $filter, first: 20) { items { number } nextCursor } }
+  query ($filter: PrintOrderFilter) { printOrders(filter: $filter, first: 20) { items { number } total } }
 `;
 const ORDER = /* GraphQL */ `query ($id: ID!) { printOrder(id: $id) { ${ORDER_FIELDS} } }`;
 
@@ -80,9 +80,9 @@ async function order(user: TestUser, overrides: Record<string, unknown> = {}): P
 const variant = (id: string) => VariantModel.findById(id).orFail();
 
 describe('quotePrintOrder', () => {
-  it('prices shirts plus prints, pairs of one print size at the 2-sided price, and the fees', async () => {
+  it('prices the shirts, the DTF sheets at 15,000 each whatever the print positions, and the fees', async () => {
     const result = await as<{ quotePrintOrder: { total: number; depositDue: number; lines: OrderView['lines'] } }>(
-      manager,
+      cashier,
       QUOTE,
       {
         input: {
@@ -93,42 +93,42 @@ describe('quotePrintOrder', () => {
             { position: 'BACK', printSize: 'A4' },
             { position: 'SLEEVE', printSize: 'A6' },
           ],
+          sheets: 3,
           rush: true,
           depositPercent: 30,
         },
       },
     );
     expect(result.errors).toBeUndefined();
-    // 15,000 shirt + 18,000 A4 pair + 4,000 A6 = 37,000 each; cost 8,000 + 5,500 + 1,000.
+    // 2 shirts at 15,000 + 3 sheets at 15,000 + 5,000 design fee + 7,000 rush fee = 87,000.
     expect(result.data?.quotePrintOrder).toEqual({
-      total: 2 * 37_000 + 5_000 + 7_000,
-      depositDue: Math.ceil(86_000 * 0.3),
+      total: 87_000,
+      depositDue: Math.ceil(87_000 * 0.3),
       lines: [
-        { kind: 'SHIRT', size: 'M', quantity: 2, unitPrice: 37_000, lineTotal: 74_000, costAtSale: 14_500 },
-        { kind: 'DESIGN_FEE', size: null, quantity: 1, unitPrice: 5_000, lineTotal: 5_000, costAtSale: 0 },
-        { kind: 'RUSH_FEE', size: null, quantity: 1, unitPrice: 7_000, lineTotal: 7_000, costAtSale: 0 },
+        { kind: 'SHIRT', size: 'M', quantity: 2, unitPrice: 15_000, lineTotal: 30_000, costAtSale: null },
+        { kind: 'DTF_SHEETS', size: null, quantity: 3, unitPrice: 15_000, lineTotal: 45_000, costAtSale: null },
+        { kind: 'DESIGN_FEE', size: null, quantity: 1, unitPrice: 5_000, lineTotal: 5_000, costAtSale: null },
+        { kind: 'RUSH_FEE', size: null, quantity: 1, unitPrice: 7_000, lineTotal: 7_000, costAtSale: null },
       ],
     });
   });
 
-  it('hides costs from a Cashier and refuses a print size without a price', async () => {
-    const input = { productId: shirt.productId, sizes: [{ size: 'M', quantity: 1 }], placements: [{ position: 'FRONT', printSize: 'A4' }] };
-    const quote = await as<{ quotePrintOrder: { lines: { costAtSale: number | null }[] } }>(cashier, QUOTE, { input });
-    expect(quote.data?.quotePrintOrder.lines.map((line) => line.costAtSale)).toEqual([null, null]);
-
-    const missing = await as(cashier, QUOTE, { input: { ...input, placements: [{ position: 'FRONT', printSize: 'A3' }] } });
-    expect(errorCode(missing)).toBe('BAD_USER_INPUT');
-    expect(missing.errors?.[0]?.message).toBe('No price is set for an A3 print on 1 side.');
+  it('takes whole sheets only', async () => {
+    const input = { productId: shirt.productId, sizes: [{ size: 'M', quantity: 1 }], placements: [{ position: 'FRONT', printSize: 'A4' }], sheets: 1 };
+    for (const sheets of [0, 1.5, 101]) {
+      const refused = await as(cashier, QUOTE, { input: { ...input, sheets } });
+      expect(refused.errors?.[0]?.extensions?.issues ?? errorCode(refused)).toEqual(sheets === 1.5 ? 'BAD_USER_INPUT' : [expect.objectContaining({ path: 'sheets' })]);
+    }
   });
 });
 
 describe('createPrintOrder', () => {
   it('takes the deposit through the shift, reserves the shirts and numbers the order', async () => {
-    const shiftId = await openTestShift(cashier.token);
+    const shiftId = await startTestShift(cashier.token);
     const created = await order(cashier, {
       payments: [
         { method: 'CASH', amount: 30_000 },
-        { method: 'MPESA', amount: 22_000, reference: 'QK12' },
+        { method: 'MPESA', amount: 25_000, reference: 'QK12' },
       ],
     });
 
@@ -136,54 +136,47 @@ describe('createPrintOrder', () => {
       number: 'P-000001',
       status: 'OPEN',
       colour: 'Navy blue',
-      total: 104_000,
-      depositDue: 52_000,
-      paid: 52_000,
-      balance: 52_000,
+      total: 110_000,
+      depositDue: 55_000,
+      paid: 55_000,
+      balance: 55_000,
       shirtCount: 3,
-      customer: { name: 'Juma Ally', balanceOwed: 52_000 },
+      customer: { name: 'Juma Ally', balanceOwed: 55_000 },
     });
     expect(created.lines.map((line) => [line.kind, line.sku, line.quantity, line.unitPrice])).toEqual([
-      ['SHIRT', 'RN1-NAVY-BLUE-M', 2, 33_000],
-      ['SHIRT', 'RN1-NAVY-BLUE-L', 1, 33_000],
+      ['SHIRT', 'RN1-NAVY-BLUE-M', 2, 15_000],
+      ['SHIRT', 'RN1-NAVY-BLUE-L', 1, 15_000],
+      ['DTF_SHEETS', null, 4, 15_000],
       ['DESIGN_FEE', null, 1, 5_000],
     ]);
     expect(created.payments).toEqual([
       { method: 'CASH', amount: 30_000, reference: null, cashierName: 'Asha Juma' },
-      { method: 'MPESA', amount: 22_000, reference: 'QK12', cashierName: 'Asha Juma' },
+      { method: 'MPESA', amount: 25_000, reference: 'QK12', cashierName: 'Asha Juma' },
     ]);
     expect(await variant(shirt.variantId)).toMatchObject({ onHand: 10, reserved: 2 });
     expect(await variant(largeId)).toMatchObject({ onHand: 5, reserved: 1 });
     expect(await StockMovementModel.countDocuments({ reason: 'RESERVE', note: 'P-000001' })).toBe(2);
     const shift = await ShiftModel.findById(shiftId).orFail();
-    expect([shift.salesCount, shift.takings.CASH, shift.takings.MPESA]).toEqual([1, 30_000, 22_000]);
-  });
-
-  it('needs an open shift to take money', async () => {
-    expect(errorCode(await as(cashier, CREATE, { input: orderInput() }))).toBe('NO_OPEN_SHIFT');
-    expect(await variant(shirt.variantId)).toMatchObject({ reserved: 0 });
+    expect([shift.salesCount, shift.takings.CASH, shift.takings.MPESA]).toEqual([1, 30_000, 25_000]);
   });
 
   it('refuses less than the deposit or more than the total, without using a number', async () => {
-    await openTestShift(cashier.token);
-    const short = await as(cashier, CREATE, { input: orderInput({ payments: [{ method: 'CASH', amount: 51_999 }] }) });
-    expect(short.errors?.[0]?.message).toBe('Take at least the deposit of 52000; 51999 was entered.');
-    const over = await as(cashier, CREATE, { input: orderInput({ payments: [{ method: 'CASH', amount: 104_001 }] }) });
-    expect(over.errors?.[0]?.message).toBe('Payments add up to 104001 but the order is 104000.');
+    await startTestShift(cashier.token);
+    const short = await as(cashier, CREATE, { input: orderInput({ payments: [{ method: 'CASH', amount: 54_999 }] }) });
+    expect(short.errors?.[0]?.message).toBe('Take at least the deposit of 55000; 54999 was entered.');
+    const over = await as(cashier, CREATE, { input: orderInput({ payments: [{ method: 'CASH', amount: 110_001 }] }) });
+    expect(over.errors?.[0]?.message).toBe('Payments add up to 110001 but the order is 110000.');
     expect((await order(cashier)).number).toBe('P-000001');
   });
 
-  it('lets only the Owner or a Manager take less than half up front, and then no shift is needed', async () => {
-    const lowered = await as(cashier, CREATE, { input: orderInput({ depositPercent: 30 }) });
-    expect(lowered.errors?.[0]?.extensions?.issues).toEqual([expect.objectContaining({ path: 'depositPercent' })]);
-
-    const created = await order(manager, { depositPercent: 0, payments: [] });
-    expect(created).toMatchObject({ depositDue: 0, paid: 0, balance: 104_000 });
+  it('takes a smaller deposit agreed with the customer, even none', async () => {
+    const created = await order(cashier, { depositPercent: 0, payments: [] });
+    expect(created).toMatchObject({ depositDue: 0, paid: 0, balance: 110_000 });
     expect(await variant(shirt.variantId)).toMatchObject({ reserved: 2 });
   });
 
   it('refuses shirts that are short or not stocked, keeping what was already reserved untouched', async () => {
-    await openTestShift(cashier.token);
+    await startTestShift(cashier.token);
     const short = await as(cashier, CREATE, { input: orderInput({ sizes: [{ size: 'M', quantity: 11 }], payments: [{ method: 'CASH', amount: 184_000 }] }) });
     expect(errorCode(short)).toBe('INSUFFICIENT_STOCK');
     const missing = await as(cashier, CREATE, {
@@ -195,7 +188,7 @@ describe('createPrintOrder', () => {
   });
 
   it('checks the due date, positions and design link', async () => {
-    await openTestShift(cashier.token);
+    await startTestShift(cashier.token);
     const field = async (overrides: Record<string, unknown>) =>
       (await as(cashier, CREATE, { input: orderInput(overrides) })).errors?.[0]?.extensions?.issues;
     expect(await field({ dueDate: new Date(Date.now() - 60_000).toISOString() })).toEqual([expect.objectContaining({ path: 'dueDate' })]);
@@ -210,7 +203,7 @@ describe('createPrintOrder', () => {
   });
 
   it('returns the same order for a retried request, even when the copies race', async () => {
-    await openTestShift(cashier.token);
+    await startTestShift(cashier.token);
     const input = orderInput();
     const results = await Promise.all([as(cashier, CREATE, { input }), as(cashier, CREATE, { input })]);
     const numbers = results.map((result) => result.data?.createPrintOrder?.number);
@@ -221,63 +214,61 @@ describe('createPrintOrder', () => {
 
 describe('addPrintOrderPayment', () => {
   it('pays toward the balance through the shift without counting another sale', async () => {
-    const shiftId = await openTestShift(cashier.token);
+    const shiftId = await startTestShift(cashier.token);
     const created = await order(cashier);
 
     const part = await as(cashier, PAY, { id: created.id, input: { clientRequestId: randomUUID(), payments: [{ method: 'AIRTEL_MONEY', amount: 20_000 }] } });
-    expect(part.data?.addPrintOrderPayment).toMatchObject({ paid: 72_000, balance: 32_000 });
-    const over = await as(cashier, PAY, { id: created.id, input: { clientRequestId: randomUUID(), payments: [{ method: 'CASH', amount: 32_001 }] } });
-    expect(over.errors?.[0]?.message).toBe('Only 32000 is left to pay, but 32001 was entered.');
-    const rest = await as(cashier, PAY, { id: created.id, input: { clientRequestId: randomUUID(), payments: [{ method: 'CASH', amount: 32_000 }] } });
-    expect(rest.data?.addPrintOrderPayment).toMatchObject({ paid: 104_000, balance: 0, customer: { balanceOwed: 0 } });
+    expect(part.data?.addPrintOrderPayment).toMatchObject({ paid: 75_000, balance: 35_000 });
+    const over = await as(cashier, PAY, { id: created.id, input: { clientRequestId: randomUUID(), payments: [{ method: 'CASH', amount: 35_001 }] } });
+    expect(over.errors?.[0]?.message).toBe('Only 35000 is left to pay, but 35001 was entered.');
+    const rest = await as(cashier, PAY, { id: created.id, input: { clientRequestId: randomUUID(), payments: [{ method: 'CASH', amount: 35_000 }] } });
+    expect(rest.data?.addPrintOrderPayment).toMatchObject({ paid: 110_000, balance: 0, customer: { balanceOwed: 0 } });
     const again = await as(cashier, PAY, { id: created.id, input: { clientRequestId: randomUUID(), payments: [{ method: 'CASH', amount: 1 }] } });
     expect(again.errors?.[0]?.message).toBe('P-000001 is already paid in full.');
 
     const shift = await ShiftModel.findById(shiftId).orFail();
-    expect([shift.salesCount, shift.takings.CASH, shift.takings.AIRTEL_MONEY]).toEqual([1, 84_000, 20_000]);
+    expect([shift.salesCount, shift.takings.CASH, shift.takings.AIRTEL_MONEY]).toEqual([1, 90_000, 20_000]);
   });
 
   it('takes a retried payment once, even after it paid the order off, and keeps request ids to their owner', async () => {
-    const shiftId = await openTestShift(cashier.token);
-    await openTestShift(manager.token);
+    const shiftId = await startTestShift(cashier.token);
+    const otherCashier = await createTestUser('CASHIER');
     const created = await order(cashier);
-    const input = { clientRequestId: 'pay-retry-1', payments: [{ method: 'CASH', amount: 52_000 }] };
+    const input = { clientRequestId: 'pay-retry-1', payments: [{ method: 'CASH', amount: 55_000 }] };
 
     const first = await as(cashier, PAY, { id: created.id, input });
     const retry = await as(cashier, PAY, { id: created.id, input });
-    expect(first.data?.addPrintOrderPayment).toMatchObject({ paid: 104_000, balance: 0 });
+    expect(first.data?.addPrintOrderPayment).toMatchObject({ paid: 110_000, balance: 0 });
     expect(retry.errors).toBeUndefined();
-    expect(retry.data?.addPrintOrderPayment).toMatchObject({ paid: 104_000, balance: 0 });
-    expect((await ShiftModel.findById(shiftId).orFail()).takings.CASH).toBe(104_000);
+    expect(retry.data?.addPrintOrderPayment).toMatchObject({ paid: 110_000, balance: 0 });
+    expect((await ShiftModel.findById(shiftId).orFail()).takings.CASH).toBe(110_000);
 
-    const borrowed = await as(manager, PAY, { id: created.id, input });
+    const borrowed = await as(otherCashier, PAY, { id: created.id, input });
     expect(borrowed.errors?.[0]?.extensions?.issues).toEqual([
       { path: 'clientRequestId', message: 'This request id was already used by someone else.' },
     ]);
   });
 
   it('never takes more than the balance when two payments race', async () => {
-    await openTestShift(cashier.token);
-    await openTestShift(manager.token);
+    const otherCashier = await createTestUser('CASHIER');
     const created = await order(cashier);
-    const input = () => ({ clientRequestId: randomUUID(), payments: [{ method: 'CASH', amount: 52_000 }] });
+    const input = () => ({ clientRequestId: randomUUID(), payments: [{ method: 'CASH', amount: 55_000 }] });
     const results = await Promise.all([
       as(cashier, PAY, { id: created.id, input: input() }),
-      as(manager, PAY, { id: created.id, input: input() }),
+      as(otherCashier, PAY, { id: created.id, input: input() }),
     ]);
     expect(results.filter((result) => result.errors === undefined)).toHaveLength(1);
     const final = await as(cashier, ORDER, { id: created.id });
-    expect(final.data?.printOrder).toMatchObject({ paid: 104_000, balance: 0 });
+    expect(final.data?.printOrder).toMatchObject({ paid: 110_000, balance: 0 });
   });
 });
 
 describe('cancelPrintOrder', () => {
-  it('frees the shirts, pays everything back by method out of the shift and audits it', async () => {
-    await openTestShift(cashier.token);
-    const managerShift = await openTestShift(manager.token);
+  it("frees the shirts, pays everything back by method out of the cashier's drawer and audits it", async () => {
+    const cashierShift = await startTestShift(cashier.token);
     const created = await order(cashier, {
       payments: [
-        { method: 'CASH', amount: 40_000 },
+        { method: 'CASH', amount: 43_000 },
         { method: 'MPESA', amount: 12_000 },
       ],
     });
@@ -291,15 +282,15 @@ describe('cancelPrintOrder', () => {
         reason: 'Customer changed mind',
         actorName: 'Baraka Mollel',
         refunds: [
-          { method: 'CASH', amount: 50_000 },
+          { method: 'CASH', amount: 53_000 },
           { method: 'MPESA', amount: 12_000 },
         ],
       },
     });
     expect(await variant(shirt.variantId)).toMatchObject({ onHand: 10, reserved: 0 });
     expect(await variant(largeId)).toMatchObject({ onHand: 5, reserved: 0 });
-    const shift = await ShiftModel.findById(managerShift).orFail();
-    expect([shift.refundsCount, shift.takings.CASH, shift.takings.MPESA]).toEqual([1, -50_000, -12_000]);
+    const shift = await ShiftModel.findById(cashierShift).orFail();
+    expect([shift.refundsCount, shift.takings.CASH, shift.takings.MPESA]).toEqual([1, 0, 0]);
     const audit = await AuditLogModel.findOne({ action: 'PRINT_ORDER_CANCELLED' }).orFail();
     expect(audit.reason).toBe('Customer changed mind');
 
@@ -310,7 +301,7 @@ describe('cancelPrintOrder', () => {
   });
 
   it('needs no shift when nothing was paid', async () => {
-    const created = await order(manager, { depositPercent: 0, payments: [] });
+    const created = await order(cashier, { depositPercent: 0, payments: [] });
     const result = await as(manager, CANCEL, { id: created.id, input: { reason: 'Never came back' } });
     expect(result.data?.cancelPrintOrder?.cancellation?.refunds).toEqual([]);
   });
@@ -318,10 +309,9 @@ describe('cancelPrintOrder', () => {
 
 describe('printOrders', () => {
   it('filters by status, customer and balance left', async () => {
-    await openTestShift(manager.token);
-    const paidUp = await order(manager, { payments: [{ method: 'CASH', amount: 104_000 }] });
-    await order(manager);
-    const cancelled = await order(manager);
+    const paidUp = await order(cashier, { payments: [{ method: 'CASH', amount: 110_000 }] });
+    await order(cashier);
+    const cancelled = await order(cashier);
     await as(manager, CANCEL, { id: cancelled.id, input: { reason: 'Duplicate' } });
 
     const numbers = async (filter: Record<string, unknown>) =>
@@ -338,7 +328,7 @@ describe('printOrders', () => {
 describe('permissions', () => {
   const someId = '64b000000000000000000000';
   itEnforcesPermissions([
-    { permission: 'quotePrintOrder', query: QUOTE, variables: { input: { productId: someId, sizes: [], placements: [] } } },
+    { permission: 'quotePrintOrder', query: QUOTE, variables: { input: { productId: someId, sizes: [], placements: [], sheets: 1 } } },
     {
       permission: 'createPrintOrder',
       query: CREATE,
@@ -350,6 +340,7 @@ describe('permissions', () => {
           colour: 'Black',
           sizes: [],
           placements: [],
+          sheets: 1,
           dueDate: new Date().toISOString(),
           payments: [],
         },

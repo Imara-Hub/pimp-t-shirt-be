@@ -1,22 +1,28 @@
 import mongoose from 'mongoose';
 import { z } from 'zod';
-import { recordAudit } from '../../lib/audit/audit.ts';
+import { auditChanges, recordAudit } from '../../lib/audit/audit.ts';
 import { isDuplicateKey } from '../../lib/db/find.ts';
 import { ErrorCode, appError, unauthenticated } from '../../lib/errors/errors.ts';
 import { signToken, type SignedToken } from '../../lib/jwt/jwt.ts';
 import { hashPin, verifyPin } from '../../lib/pin/pin.ts';
-import { parseInput } from '../../lib/validation/validation.ts';
+import { fieldError, parseInput } from '../../lib/validation/validation.ts';
 import { tzPhoneSchema } from '../../shared/schemas/phone.ts';
-import { pinSchema } from '../../shared/schemas/pin.ts';
+import { needsSixDigits, pinSchema, SIX_DIGITS_NEEDED } from '../../shared/schemas/pin.ts';
 import { RateLimiter } from '../../lib/rate-limit/rate-limit.ts';
 import { UserModel, type UserDoc } from '../users/model.ts';
-import { insertUser, newAccountSchema } from '../users/service.ts';
+import { insertUser, ownerAccountSchema } from '../users/service.ts';
 import { ShopSetupModel } from './model.ts';
 
 const MAX_FAILED_PINS = 5;
-const LOCK_MS = 15 * 60_000;
+/** Each lock in a row lasts longer: 15 minutes, then 1 hour, then 24 hours (and 24 hours from then on). */
+const LOCK_STEPS_MS = [15 * 60_000, 60 * 60_000, 24 * 60 * 60_000];
+const LOCK_STEP_NAMES = ['15 minutes', '1 hour', '24 hours'];
 
-const INVALID_CREDENTIALS = 'Invalid phone number or PIN.';
+/**
+ * The one answer to every failed login: wrong PIN, unknown or deactivated phone, or a locked account. A separate "locked"
+ * answer would tell anyone trying numbers which ones belong to staff; this one still tells staff about the lock.
+ */
+export const INVALID_CREDENTIALS = `Invalid phone number or PIN. After ${MAX_FAILED_PINS} wrong PINs in a row the account is locked: ${LOCK_STEP_NAMES.join(', then ')}.`;
 
 /** Checked when the phone is unknown, so that answer takes as long as a real PIN check. */
 const DUMMY_PIN_HASH = hashPin('000000');
@@ -40,14 +46,14 @@ export async function needsSetup(): Promise<boolean> {
  * record, so only one of them can commit.
  */
 export async function signUpOwner(input: unknown): Promise<LoginResult> {
-  const { pin, ...data } = parseInput(newAccountSchema, input);
+  const { pin, ...data } = parseInput(ownerAccountSchema, input);
   const pinHash = await hashPin(pin);
 
   try {
     const user = await mongoose.connection.transaction(async (session) => {
       if (await UserModel.exists({}).session(session)) throw appError(ErrorCode.FORBIDDEN, ALREADY_SET_UP);
       await ShopSetupModel.create([{ _id: 'shop', completedAt: new Date() }], { session });
-      return insertUser({ ...data, role: 'OWNER', pinHash }, null, session);
+      return insertUser({ ...data, role: 'OWNER', pinHash, pinLength: pin.length }, null, session);
     });
     return { ...signToken(user), user };
   } catch (error) {
@@ -58,13 +64,24 @@ export async function signUpOwner(input: unknown): Promise<LoginResult> {
   }
 }
 
-/** Login tries per client address per minute, on top of the per-account lock. */
-export const LOGINS_PER_MINUTE = 10;
-const loginLimiter = new RateLimiter(LOGINS_PER_MINUTE, 60_000);
+/**
+ * Wrong logins per client address per minute, on top of the per-account lock. Only failures count, so staff who
+ * type the right PIN never use it up; an address that keeps getting it wrong waits out the minute.
+ */
+export const FAILED_LOGINS_PER_MINUTE = 10;
+const failedLogins = new RateLimiter(FAILED_LOGINS_PER_MINUTE, 60_000);
 
-/** Counts a login try from this address; throws once it has had too many this minute. */
-export function limitLoginAttempts(clientAddress: string): void {
-  if (!loginLimiter.take(clientAddress)) throw appError(ErrorCode.RATE_LIMITED, 'Too many attempts, try again in a minute.');
+/** Logs in from `clientAddress`, refusing an address that has had too many wrong logins this minute. */
+export async function loginFrom(input: unknown, clientAddress: string): Promise<LoginResult> {
+  if (failedLogins.isBlocked(clientAddress)) {
+    throw appError(ErrorCode.RATE_LIMITED, 'Too many attempts, try again in a minute.');
+  }
+  try {
+    return await login(input);
+  } catch (error) {
+    failedLogins.record(clientAddress);
+    throw error;
+  }
 }
 
 export async function login(input: unknown): Promise<LoginResult> {
@@ -77,34 +94,92 @@ export async function login(input: unknown): Promise<LoginResult> {
     throw unauthenticated(INVALID_CREDENTIALS);
   }
 
+  if ((await checkPin(user, pin)) !== 'right') throw unauthenticated(INVALID_CREDENTIALS);
+
+  // The PIN typed tells its length, so accounts from before pinLength was kept get it now.
+  await UserModel.updateOne(
+    { _id: user._id },
+    { failedPinAttempts: 0, lockedUntil: null, lockCount: 0, pinLength: pin.length },
+  );
+  user.pinLength = pin.length;
+  return { ...signToken(user), user };
+}
+
+const changePinSchema = z.object({ currentPin: z.string(), newPin: pinSchema });
+
+/**
+ * Lets the logged-in user choose a new PIN, proving the current one first (wrong guesses count towards the lock, as at
+ * login). Every other session ends; this one carries on with the token returned.
+ */
+export async function changeMyPin(user: UserDoc, input: unknown): Promise<LoginResult> {
+  const { currentPin, newPin } = parseInput(changePinSchema, input);
+  if (needsSixDigits(user.role) && newPin.length !== 6) throw fieldError('newPin', SIX_DIGITS_NEEDED);
+  if (newPin === currentPin) throw fieldError('newPin', 'Choose a PIN different from the one you have now.');
+
+  const check = await checkPin(user, currentPin);
+  if (check === 'locked') throw fieldError('currentPin', 'Too many wrong PINs: the account is locked for now. Try again later.');
+  if (check === 'wrong') throw fieldError('currentPin', 'That is not your current PIN.');
+
+  const pinHash = await hashPin(newPin);
+  const updated = await mongoose.connection.transaction(async (session) => {
+    const changed = await UserModel.findByIdAndUpdate(
+      user._id,
+      {
+        $set: { pinHash, pinLength: newPin.length, failedPinAttempts: 0, lockedUntil: null, lockCount: 0 },
+        $inc: { sessionVersion: 1 },
+      },
+      { returnDocument: 'after', session },
+    ).orFail();
+    await recordAudit(
+      { actor: changed, action: 'USER_UPDATED', entityType: 'USER', entityId: changed._id, changes: auditChanges([['pin', null, 'changed']]) },
+      session,
+    );
+    return changed;
+  });
+  return { ...signToken(updated), user: updated };
+}
+
+/** Ends every session of `user`, on every device: their tokens stop working at once. */
+export async function logout(user: UserDoc | null): Promise<void> {
+  if (user) await UserModel.updateOne({ _id: user._id }, { $inc: { sessionVersion: 1 } });
+}
+
+/**
+ * Checks `pin` against the account under the lock rules. A try is claimed before the PIN is checked, and the PIN is
+ * checked even while locked, so a locked account answers as slowly as any other. The wrong PIN that locks the account
+ * is audited.
+ */
+async function checkPin(user: UserDoc, pin: string): Promise<'right' | 'wrong' | 'locked'> {
   const claim = await claimAttempt(user);
-  if (!(await verifyPin(pin, user.pinHash))) {
-    if (!claim.lockedUntil) throw unauthenticated(INVALID_CREDENTIALS);
+  const rightPin = await verifyPin(pin, user.pinHash);
+  if (!claim) return 'locked';
+  if (rightPin) return 'right';
+  if (claim.lockedUntil) {
     // The claim that used up the last try has already locked the account.
+    const step = LOCK_STEP_NAMES[Math.min(claim.lockCount, LOCK_STEP_NAMES.length) - 1];
     await recordAudit({
       actor: null,
       action: 'USER_LOCKED',
       entityType: 'USER',
       entityId: user._id,
-      reason: `${MAX_FAILED_PINS} wrong PINs in a row`,
+      reason: `${MAX_FAILED_PINS} wrong PINs in a row: locked for ${step}`,
     });
-    throw unauthenticated(lockedMessage(claim.lockedUntil));
   }
-
-  await UserModel.updateOne({ _id: user._id }, { failedPinAttempts: 0, lockedUntil: null });
-  return { ...signToken(user), user };
+  return 'wrong';
 }
 
 /**
  * Claims one try in a single atomic update, *before* the PIN is checked, so parallel requests can
- * never test more than MAX_FAILED_PINS PINs. The claim that reaches the limit also sets the lock in
- * that same update, so a lock can never be left without an end time. An expired lock starts a fresh
- * count. Throws while the account is locked.
+ * never test more than MAX_FAILED_PINS PINs. The claim that reaches the limit also sets the lock, for the next step
+ * of LOCK_STEPS_MS, in that same update, so a lock can never be left without an end time. An expired lock starts a
+ * fresh count of tries but not of locks. Null while the account is locked: no try is left to claim.
  */
-async function claimAttempt(user: UserDoc): Promise<{ lockedUntil: Date | null }> {
+async function claimAttempt(user: UserDoc): Promise<{ lockedUntil: Date | null; lockCount: number } | null> {
   const now = new Date();
   // Only reached when not locked, so any lock still stored has expired.
   const hadExpiredLock = { $gt: [{ $ifNull: ['$lockedUntil', null] }, null] };
+  const locksNow = { $gte: ['$failedPinAttempts', MAX_FAILED_PINS] };
+  const locksSoFar = { $ifNull: ['$lockCount', 0] };
   const claimed = await UserModel.findOneAndUpdate(
     { _id: user._id, $or: [{ lockedUntil: null }, { lockedUntil: { $lte: now } }] },
     [
@@ -116,25 +191,17 @@ async function claimAttempt(user: UserDoc): Promise<{ lockedUntil: Date | null }
       {
         $set: {
           lockedUntil: {
-            $cond: [{ $gte: ['$failedPinAttempts', MAX_FAILED_PINS] }, lockEndFrom(now.getTime()), null],
+            $cond: [
+              locksNow,
+              { $add: [now, { $arrayElemAt: [LOCK_STEPS_MS, { $min: [locksSoFar, LOCK_STEPS_MS.length - 1] }] }] },
+              null,
+            ],
           },
+          lockCount: { $cond: [locksNow, { $add: [locksSoFar, 1] }, locksSoFar] },
         },
       },
     ],
-    { returnDocument: 'after', projection: { lockedUntil: 1 }, updatePipeline: true },
+    { returnDocument: 'after', projection: { lockedUntil: 1, lockCount: 1 }, updatePipeline: true },
   );
-  if (!claimed) {
-    const current = await UserModel.findById(user._id, { lockedUntil: 1 });
-    throw unauthenticated(lockedMessage(current?.lockedUntil ?? lockEndFrom(now.getTime())));
-  }
-  return { lockedUntil: claimed.lockedUntil };
-}
-
-function lockEndFrom(time: number): Date {
-  return new Date(time + LOCK_MS);
-}
-
-function lockedMessage(lockedUntil: Date): string {
-  const minutes = Math.max(1, Math.ceil((lockedUntil.getTime() - Date.now()) / 60_000));
-  return `Too many wrong PINs. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`;
+  return claimed && { lockedUntil: claimed.lockedUntil, lockCount: claimed.lockCount };
 }
