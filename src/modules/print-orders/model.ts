@@ -1,4 +1,4 @@
-import { model, Schema, type HydratedDocument, type Types } from 'mongoose';
+import { model, Schema, type HydratedDocument, type QueryFilter, type Types } from 'mongoose';
 import { PRINT_SIZES, SIZES, type PrintSize, type Size } from '../../shared/constants/catalogue.ts';
 import { PAYMENT_METHODS } from '../../shared/constants/payments.ts';
 import {
@@ -243,3 +243,15 @@ printOrderSchema.index({ status: 1, 'job.stage': 1, dueDate: 1 });
 export type PrintOrderDoc = HydratedDocument<PrintOrderRecord>;
 
 export const PrintOrderModel = model<PrintOrderRecord>('PrintOrder', printOrderSchema);
+
+/** Open orders that still owe money. */
+export const OWING: QueryFilter<PrintOrderDoc> = { status: 'OPEN', $expr: { $gt: ['$total', '$paid'] } };
+
+/** How many open orders still owe money, and how much they owe together. */
+export async function owingTotals(): Promise<{ count: number; total: number }> {
+  const [totals] = await PrintOrderModel.aggregate<{ count: number; total: number }>([
+    { $match: OWING },
+    { $group: { _id: null, count: { $sum: 1 }, total: { $sum: { $subtract: ['$total', '$paid'] } } } },
+  ]);
+  return { count: totals?.count ?? 0, total: totals?.total ?? 0 };
+}

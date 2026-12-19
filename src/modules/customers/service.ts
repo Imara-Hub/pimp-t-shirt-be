@@ -7,6 +7,8 @@ import { fieldError, hasChanges, parseInput } from '../../lib/validation/validat
 import { nameSchema } from '../../shared/schemas/name.ts';
 import { noteSchema } from '../../shared/schemas/note.ts';
 import { tzPhoneSchema } from '../../shared/schemas/phone.ts';
+import { startOfShopMonth } from '../../lib/time/shop-time.ts';
+import { OWING, PrintOrderModel } from '../print-orders/model.ts';
 import { CustomerModel, type CustomerDoc } from './model.ts';
 
 const createCustomerSchema = z.object({
@@ -24,7 +26,7 @@ const listCustomersSchema = z.object({ search: searchSchema, ...pageArgs });
 
 export async function listCustomers(input: unknown): Promise<Page<CustomerDoc>> {
   const { search, first, offset } = parseInput(listCustomersSchema, input);
-  const query: QueryFilter<CustomerDoc> = search ? { $or: searchClauses(search) } : {};
+  const query: QueryFilter<CustomerDoc> = search ? { $or: customerSearchClauses(search) } : {};
   return findPage(CustomerModel, query, { first, offset });
 }
 
@@ -32,11 +34,32 @@ export async function listCustomers(input: unknown): Promise<Page<CustomerDoc>> 
  * Name anywhere, or phone digits however they are typed: "0712 345", "712345" and "+255712345"
  * all find +255712345678.
  */
-function searchClauses(search: string): QueryFilter<CustomerDoc>[] {
+export function customerSearchClauses(search: string): QueryFilter<CustomerDoc>[] {
   const clauses: QueryFilter<CustomerDoc>[] = [{ name: searchPattern(search) }];
   const digits = search.replace(/\D/g, '').replace(/^(?:255)?0?/, '');
   if (digits.length >= 3) clauses.push({ phone: { $regex: digits } });
   return clauses;
+}
+
+export interface CustomerSummary {
+  total: number;
+  newThisMonth: number;
+  owingCount: number;
+  owingTotal: number;
+}
+
+/** Everyone on file, those added since the 1st of the month, and the customers whose open print orders still owe money. */
+export async function summarizeCustomers(now = new Date()): Promise<CustomerSummary> {
+  const [total, newThisMonth, [owing]] = await Promise.all([
+    CustomerModel.countDocuments(),
+    CustomerModel.countDocuments({ createdAt: { $gte: startOfShopMonth(now) } }),
+    PrintOrderModel.aggregate<{ count: number; total: number }>([
+      { $match: OWING },
+      { $group: { _id: '$customerId', owed: { $sum: { $subtract: ['$total', '$paid'] } } } },
+      { $group: { _id: null, count: { $sum: 1 }, total: { $sum: '$owed' } } },
+    ]),
+  ]);
+  return { total, newThisMonth, owingCount: owing?.count ?? 0, owingTotal: owing?.total ?? 0 };
 }
 
 export function getCustomer(id: string): Promise<CustomerDoc> {

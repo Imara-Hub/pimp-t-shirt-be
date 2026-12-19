@@ -61,6 +61,40 @@ async function order(ready = true): Promise<OrderView> {
 
 const variant = (id: string) => VariantModel.findById(id).lean().orFail();
 
+const SUMMARY = /* GraphQL */ `query { printOrderSummary { openCount readyCount lateCount owingCount owingTotal } }`;
+const CUSTOMER_SUMMARY = /* GraphQL */ `query { customerSummary { total newThisMonth owingCount owingTotal } }`;
+
+describe('the summaries above the lists', () => {
+  it('count the open, ready and late orders, and who still owes how much', async () => {
+    // A: ready, half paid. B: still waiting and past due, half paid. C: collected and paid in full.
+    await order();
+    const late = await order(false);
+    await PrintOrderModel.updateOne({ _id: late.id }, { dueDate: new Date(Date.now() - 3_600_000) });
+    const done = await order();
+    expect((await as(cashier, COLLECT, { id: done.id, input: { payments: [{ method: 'CASH', amount: 55_000 }] } })).errors).toBeUndefined();
+
+    expect((await as(cashier, SUMMARY)).data?.printOrderSummary).toEqual({
+      openCount: 2,
+      readyCount: 1,
+      lateCount: 1,
+      owingCount: 2,
+      owingTotal: 110_000,
+    });
+    // One customer, added this month, owing on both open orders.
+    expect((await as(cashier, CUSTOMER_SUMMARY)).data?.customerSummary).toEqual({
+      total: 1,
+      newThisMonth: 1,
+      owingCount: 1,
+      owingTotal: 110_000,
+    });
+  });
+
+  itEnforcesPermissions([
+    { permission: 'printOrders', query: SUMMARY },
+    { permission: 'customers', query: CUSTOMER_SUMMARY },
+  ]);
+});
+
 describe('collectPrintOrder', () => {
   it('takes the balance, sells the held shirts and closes the order', async () => {
     const { id } = await order();

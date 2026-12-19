@@ -32,6 +32,7 @@ import { applyStockMovement } from '../stock/service.ts';
 import { colourKey, tidyColour } from '../stock/sku.ts';
 import type { UserDoc } from '../users/model.ts';
 import {
+  owingTotals,
   PrintOrderModel,
   type OrderPaymentRecord,
   type PrintLineRecord,
@@ -382,6 +383,25 @@ function totalsByMethod(payments: readonly PaymentRecord[]): PaymentRecord[] {
   const totals = new Map<PaymentMethod, number>();
   for (const { method, amount } of payments) totals.set(method, (totals.get(method) ?? 0) + amount);
   return [...totals].map(([method, amount]) => ({ method, amount, reference: null }));
+}
+
+export interface PrintOrderSummary {
+  openCount: number;
+  readyCount: number;
+  lateCount: number;
+  owingCount: number;
+  owingTotal: number;
+}
+
+/** The open orders now: how many, how many are ready to hand over, how many are past due and not ready, and what they owe. */
+export async function summarizePrintOrders(now = new Date()): Promise<PrintOrderSummary> {
+  const [openCount, readyCount, lateCount, owing] = await Promise.all([
+    PrintOrderModel.countDocuments({ status: 'OPEN' }),
+    PrintOrderModel.countDocuments({ status: 'OPEN', 'job.stage': 'READY' }),
+    PrintOrderModel.countDocuments({ status: 'OPEN', 'job.stage': { $ne: 'READY' }, dueDate: { $lt: now } }),
+    owingTotals(),
+  ]);
+  return { openCount, readyCount, lateCount, owingCount: owing.count, owingTotal: owing.total };
 }
 
 /** Newest first. Everyone who takes payment sees every order: any of them may take the balance or hand it over. */

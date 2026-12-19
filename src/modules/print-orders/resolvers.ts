@@ -9,6 +9,7 @@ import {
   getPrintOrder,
   listPrintOrders,
   quotePrintOrder,
+  summarizePrintOrders,
 } from './service.ts';
 import { isOverdue, isUncollected } from './flags.ts';
 import { getPrintJob, listPrintJobs, logSpoilage, movePrintJob } from './production.ts';
@@ -30,6 +31,10 @@ export const printOrdersResolvers: Resolvers = {
     printOrders: (_parent, args, ctx) => {
       requirePermission(ctx, 'printOrders');
       return listPrintOrders(args);
+    },
+    printOrderSummary: (_parent, _args, ctx) => {
+      requirePermission(ctx, 'printOrders');
+      return summarizePrintOrders();
     },
     printOrder: (_parent, { id }, ctx) => {
       requirePermission(ctx, 'printOrder');

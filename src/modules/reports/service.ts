@@ -1,10 +1,9 @@
-import type { QueryFilter } from 'mongoose';
 import { z } from 'zod';
 import { fieldError, parseInput } from '../../lib/validation/validation.ts';
 import { nextDate, shopDate, shopDayStart, shopHour } from '../../lib/time/shop-time.ts';
 import { PAYMENT_METHODS, type PaymentMethod } from '../../shared/constants/payments.ts';
 import { ProductModel } from '../catalogue/model.ts';
-import { PrintOrderModel, type PrintOrderDoc } from '../print-orders/model.ts';
+import { OWING, owingTotals, PrintOrderModel, type PrintOrderDoc } from '../print-orders/model.ts';
 import { SaleModel, type PaymentRecord } from '../sales/model.ts';
 import { ShiftModel, type ShiftDoc } from '../shifts/model.ts';
 import { cashDifference } from '../shifts/service.ts';
@@ -170,13 +169,11 @@ class Ledger {
 
 /** Open print orders that still owe money: all of them counted, the soonest due listed. */
 async function unpaidBalances(): Promise<ReportData['unpaid']> {
-  const owing: QueryFilter<PrintOrderDoc> = { status: 'OPEN', $expr: { $gt: ['$total', '$paid'] } };
-  const [totals] = await PrintOrderModel.aggregate<{ count: number; total: number }>([
-    { $match: { status: 'OPEN', $expr: { $gt: ['$total', '$paid'] } } },
-    { $group: { _id: null, count: { $sum: 1 }, total: { $sum: { $subtract: ['$total', '$paid'] } } } },
+  const [totals, orders] = await Promise.all([
+    owingTotals(),
+    PrintOrderModel.find(OWING).sort({ dueDate: 1, _id: 1 }).limit(UNPAID_LISTED).exec(),
   ]);
-  const orders = await PrintOrderModel.find(owing).sort({ dueDate: 1, _id: 1 }).limit(UNPAID_LISTED).exec();
-  return { count: totals?.count ?? 0, total: totals?.total ?? 0, orders };
+  return { ...totals, orders };
 }
 
 /** Shirts of active products now: counts, how many sizes are low or out, and what the shelf is worth. */

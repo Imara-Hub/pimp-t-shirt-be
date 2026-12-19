@@ -318,6 +318,25 @@ describe('listing sales', () => {
     expect(await page(4)).toEqual({ items: [], total: 3 });
   });
 
+  it('searches by sale number, or the customer name or phone however typed, within what the person may see', async () => {
+    const asha = await CustomerModel.create({ name: 'Asha Mwinyi', phone: '+255754111222' });
+    const juma = await CustomerModel.create({ name: 'Juma Ally', phone: '+255712000333' });
+    const first = await sell(cashier, { customerId: asha.id });
+    const second = await sell(cashier, { customerId: juma.id });
+    const walkIn = await sell(cashier);
+    const theirs = await sell(await createTestUser('CASHIER'), { customerId: asha.id });
+    const search = async (user: TestUser, text: string) =>
+      (await as<{ sales: { items: { id: string }[] } }>(user, SALES, { filter: { search: text } })).data?.sales.items.map((sale) => sale.id);
+
+    expect(await search(manager, 'asha')).toEqual([theirs.id, first.id]);
+    expect(await search(manager, '0712 000')).toEqual([second.id]);
+    expect(await search(manager, walkIn.number)).toEqual([walkIn.id]);
+    // Typed regex characters are only text.
+    expect(await search(manager, '.*')).toEqual([]);
+    // A cashier still sees only their own.
+    expect(await search(cashier, 'Asha')).toEqual([first.id]);
+  });
+
   it('adds up the sales a filter matches, refunded ones apart, within what the person may see', async () => {
     const other = await createTestUser('CASHIER');
     const refunded = await sell(cashier);

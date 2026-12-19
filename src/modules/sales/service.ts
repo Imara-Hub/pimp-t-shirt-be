@@ -11,6 +11,7 @@ import {
 } from '../../lib/db/find.ts';
 import { appError, ErrorCode, notFound } from '../../lib/errors/errors.ts';
 import { createdBetween, findPage, pageArgs, type Page } from '../../lib/pagination/pagination.ts';
+import { searchPattern, searchSchema } from '../../lib/search/search.ts';
 import { fieldError, parseInput } from '../../lib/validation/validation.ts';
 import { noteSchema } from '../../shared/schemas/note.ts';
 import { objectIdSchema } from '../../shared/schemas/object-id.ts';
@@ -18,6 +19,7 @@ import { clientRequestIdSchema, paymentsSchema, sumAmounts } from '../../shared/
 import { quantitySchema } from '../../shared/schemas/quantity.ts';
 import { ProductModel } from '../catalogue/model.ts';
 import { CustomerModel } from '../customers/model.ts';
+import { customerSearchClauses } from '../customers/service.ts';
 import { chargeShift, refundThroughShift } from '../shifts/service.ts';
 import { VariantModel } from '../stock/model.ts';
 import { applyStockMovement } from '../stock/service.ts';
@@ -43,6 +45,7 @@ const saleFilterSchema = z
     status: z.enum(SALE_STATUSES).nullish(),
     from: z.date().nullish(),
     to: z.date().nullish(),
+    search: searchSchema,
   })
   .nullish();
 
@@ -182,16 +185,23 @@ export async function refundSale(actor: UserDoc, id: string, input: unknown): Pr
 /** Newest first. Without `seeAll` (a Cashier) only the person's own sales. */
 export async function listSales(actor: UserDoc, input: unknown, seeAll: boolean): Promise<Page<SaleDoc>> {
   const { filter, first, offset } = parseInput(listSalesSchema, input);
-  return findPage(SaleModel, salesQuery(actor, filter, seeAll), { first, offset });
+  return findPage(SaleModel, await salesQuery(actor, filter, seeAll), { first, offset });
 }
 
-/** The sales a filter matches, within what the person may see. */
-function salesQuery(actor: UserDoc, filter: z.output<typeof saleFilterSchema>, seeAll: boolean): QueryFilter<SaleDoc> {
+/** The most customers a search looks among; a search that matches more is too loose to be useful anyway. */
+const SEARCHED_CUSTOMERS = 200;
+
+/** The sales a filter matches, within what the person may see. `search` matches the sale number or the customer's name or phone. */
+async function salesQuery(actor: UserDoc, filter: z.output<typeof saleFilterSchema>, seeAll: boolean): Promise<QueryFilter<SaleDoc>> {
   const query: QueryFilter<SaleDoc> = ownerScope('cashierId', actor, seeAll, filter?.cashierId);
   if (filter?.shiftId) query.shiftId = filter.shiftId;
   if (filter?.status) query.status = filter.status;
   const created = createdBetween(filter?.from, filter?.to);
   if (created) query.createdAt = created;
+  if (filter?.search) {
+    const customers = await CustomerModel.find({ $or: customerSearchClauses(filter.search) }, { _id: 1 }).limit(SEARCHED_CUSTOMERS).lean();
+    query.$or = [{ number: searchPattern(filter.search) }, { customerId: { $in: customers.map((customer) => customer._id) } }];
+  }
   return query;
 }
 
@@ -208,7 +218,7 @@ export async function summarizeSales(actor: UserDoc, input: unknown, seeAll: boo
   const { filter } = parseInput(summarySchema, input);
   const rows = await SaleModel.aggregate<{ _id: SaleStatus; count: number; total: number; shirts: number }>([
     // Cast as find would: ids given as text become ObjectIds, which an aggregation does not do by itself.
-    { $match: SaleModel.find().cast(SaleModel, salesQuery(actor, filter, seeAll)) },
+    { $match: SaleModel.find().cast(SaleModel, await salesQuery(actor, filter, seeAll)) },
     { $group: { _id: '$status', count: { $sum: 1 }, total: { $sum: '$total' }, shirts: { $sum: { $sum: '$lines.quantity' } } } },
   ]);
   const completed = rows.find((row) => row._id === 'COMPLETED');

@@ -223,6 +223,17 @@ export type CustomerPage = {
   total: Scalars['Int']['output'];
 };
 
+/** Customers on file now. */
+export type CustomerSummary = {
+  __typename?: 'CustomerSummary';
+  /** Added since the 1st of this month, shop time. */
+  newThisMonth: Scalars['Int']['output'];
+  /** Customers whose open print orders still owe money, and how much in all. */
+  owingCount: Scalars['Int']['output'];
+  owingTotal: Scalars['Money']['output'];
+  total: Scalars['Int']['output'];
+};
+
 export type DbStatus =
   | 'DOWN'
   | 'UP';
@@ -645,6 +656,19 @@ export type PrintOrderStatus =
   | 'COLLECTED'
   | 'OPEN';
 
+/** Open print orders now. */
+export type PrintOrderSummary = {
+  __typename?: 'PrintOrderSummary';
+  /** Past their due time and not ready yet. */
+  lateCount: Scalars['Int']['output'];
+  openCount: Scalars['Int']['output'];
+  /** Open orders that still owe money, and how much in all. */
+  owingCount: Scalars['Int']['output'];
+  owingTotal: Scalars['Money']['output'];
+  /** Printed and checked, waiting for the customer. */
+  readyCount: Scalars['Int']['output'];
+};
+
 export type PrintPlacement = {
   __typename?: 'PrintPlacement';
   position: PrintPosition;
@@ -730,6 +754,8 @@ export type Query = {
   auditLog: AuditLogPage;
   /** Owner, Manager and Cashier. */
   customer: Customer;
+  /** Owner, Manager and Cashier. */
+  customerSummary: CustomerSummary;
   /** Newest first. `search` matches the name, or the phone however it is typed (0712…, 712…, +255712…). Owner, Manager and Cashier. */
   customers: CustomerPage;
   /** Public liveness check. No login required. */
@@ -745,6 +771,8 @@ export type Query = {
   /** Open orders for the workshop: rush first, then the earliest due. */
   printJobs: Array<PrintJob>;
   printOrder: PrintOrder;
+  /** Owner, Manager and Cashier. */
+  printOrderSummary: PrintOrderSummary;
   /** Newest first. */
   printOrders: PrintOrderPage;
   product: Product;
@@ -984,6 +1012,8 @@ export type SaleFilter = {
   cashierId?: InputMaybe<Scalars['ID']['input']>;
   /** From this moment (inclusive). */
   from?: InputMaybe<Scalars['DateTime']['input']>;
+  /** Part of the sale number, or the customer's name or phone however it is typed. */
+  search?: InputMaybe<Scalars['String']['input']>;
   shiftId?: InputMaybe<Scalars['ID']['input']>;
   status?: InputMaybe<SaleStatus>;
   /** Up to this moment (exclusive). */
@@ -1367,6 +1397,7 @@ export type ResolversTypes = {
   CreateUserInput: CreateUserInput;
   Customer: ResolverTypeWrapper<CustomerDoc>;
   CustomerPage: ResolverTypeWrapper<Omit<CustomerPage, 'items'> & { items: Array<ResolversTypes['Customer']> }>;
+  CustomerSummary: ResolverTypeWrapper<CustomerSummary>;
   DateTime: ResolverTypeWrapper<Scalars['DateTime']['output']>;
   DbStatus: DbStatus;
   Health: ResolverTypeWrapper<Health>;
@@ -1397,6 +1428,7 @@ export type ResolversTypes = {
   PrintOrderQuote: ResolverTypeWrapper<Quote>;
   PrintOrderQuoteInput: PrintOrderQuoteInput;
   PrintOrderStatus: PrintOrderStatus;
+  PrintOrderSummary: ResolverTypeWrapper<PrintOrderSummary>;
   PrintPlacement: ResolverTypeWrapper<PrintPlacement>;
   PrintPlacementInput: PrintPlacementInput;
   PrintPosition: PrintPosition;
@@ -1471,6 +1503,7 @@ export type ResolversParentTypes = {
   CreateUserInput: CreateUserInput;
   Customer: CustomerDoc;
   CustomerPage: Omit<CustomerPage, 'items'> & { items: Array<ResolversParentTypes['Customer']> };
+  CustomerSummary: CustomerSummary;
   DateTime: Scalars['DateTime']['output'];
   Health: Health;
   HourSales: HourSales;
@@ -1497,6 +1530,7 @@ export type ResolversParentTypes = {
   PrintOrderPage: Omit<PrintOrderPage, 'items'> & { items: Array<ResolversParentTypes['PrintOrder']> };
   PrintOrderQuote: Quote;
   PrintOrderQuoteInput: PrintOrderQuoteInput;
+  PrintOrderSummary: PrintOrderSummary;
   PrintPlacement: PrintPlacement;
   PrintPlacementInput: PrintPlacementInput;
   PrintSizeQuantity: PrintSizeQuantity;
@@ -1582,6 +1616,13 @@ export type CustomerResolvers<ContextType = GraphQLContext, ParentType extends R
 
 export type CustomerPageResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['CustomerPage'] = ResolversParentTypes['CustomerPage']> = {
   items?: Resolver<Array<ResolversTypes['Customer']>, ParentType, ContextType>;
+  total?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+};
+
+export type CustomerSummaryResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['CustomerSummary'] = ResolversParentTypes['CustomerSummary']> = {
+  newThisMonth?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  owingCount?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  owingTotal?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
   total?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
 };
 
@@ -1748,6 +1789,14 @@ export type PrintOrderQuoteResolvers<ContextType = GraphQLContext, ParentType ex
   total?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
 };
 
+export type PrintOrderSummaryResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['PrintOrderSummary'] = ResolversParentTypes['PrintOrderSummary']> = {
+  lateCount?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  openCount?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  owingCount?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  owingTotal?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+  readyCount?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+};
+
 export type PrintPlacementResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['PrintPlacement'] = ResolversParentTypes['PrintPlacement']> = {
   position?: Resolver<ResolversTypes['PrintPosition'], ParentType, ContextType>;
   printSize?: Resolver<ResolversTypes['PrintSize'], ParentType, ContextType>;
@@ -1786,6 +1835,7 @@ export type ProductSoldResolvers<ContextType = GraphQLContext, ParentType extend
 export type QueryResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['Query'] = ResolversParentTypes['Query']> = {
   auditLog?: Resolver<ResolversTypes['AuditLogPage'], ParentType, ContextType, RequireFields<QueryAuditLogArgs, 'first' | 'offset'>>;
   customer?: Resolver<ResolversTypes['Customer'], ParentType, ContextType, RequireFields<QueryCustomerArgs, 'id'>>;
+  customerSummary?: Resolver<ResolversTypes['CustomerSummary'], ParentType, ContextType>;
   customers?: Resolver<ResolversTypes['CustomerPage'], ParentType, ContextType, RequireFields<QueryCustomersArgs, 'first' | 'offset'>>;
   health?: Resolver<ResolversTypes['Health'], ParentType, ContextType>;
   lowStock?: Resolver<Array<ResolversTypes['Variant']>, ParentType, ContextType>;
@@ -1795,6 +1845,7 @@ export type QueryResolvers<ContextType = GraphQLContext, ParentType extends Reso
   printJob?: Resolver<ResolversTypes['PrintJob'], ParentType, ContextType, RequireFields<QueryPrintJobArgs, 'id'>>;
   printJobs?: Resolver<Array<ResolversTypes['PrintJob']>, ParentType, ContextType, Partial<QueryPrintJobsArgs>>;
   printOrder?: Resolver<ResolversTypes['PrintOrder'], ParentType, ContextType, RequireFields<QueryPrintOrderArgs, 'id'>>;
+  printOrderSummary?: Resolver<ResolversTypes['PrintOrderSummary'], ParentType, ContextType>;
   printOrders?: Resolver<ResolversTypes['PrintOrderPage'], ParentType, ContextType, RequireFields<QueryPrintOrdersArgs, 'first' | 'offset'>>;
   product?: Resolver<ResolversTypes['Product'], ParentType, ContextType, RequireFields<QueryProductArgs, 'id'>>;
   products?: Resolver<Array<ResolversTypes['Product']>, ParentType, ContextType, RequireFields<QueryProductsArgs, 'includeInactive'>>;
@@ -2001,6 +2052,7 @@ export type Resolvers<ContextType = GraphQLContext> = {
   AuthPayload?: AuthPayloadResolvers<ContextType>;
   Customer?: CustomerResolvers<ContextType>;
   CustomerPage?: CustomerPageResolvers<ContextType>;
+  CustomerSummary?: CustomerSummaryResolvers<ContextType>;
   DateTime?: GraphQLScalarType;
   Health?: HealthResolvers<ContextType>;
   HourSales?: HourSalesResolvers<ContextType>;
@@ -2018,6 +2070,7 @@ export type Resolvers<ContextType = GraphQLContext> = {
   PrintOrderLine?: PrintOrderLineResolvers<ContextType>;
   PrintOrderPage?: PrintOrderPageResolvers<ContextType>;
   PrintOrderQuote?: PrintOrderQuoteResolvers<ContextType>;
+  PrintOrderSummary?: PrintOrderSummaryResolvers<ContextType>;
   PrintPlacement?: PrintPlacementResolvers<ContextType>;
   PrintSizeQuantity?: PrintSizeQuantityResolvers<ContextType>;
   PrintStageEvent?: PrintStageEventResolvers<ContextType>;
