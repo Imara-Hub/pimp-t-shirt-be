@@ -10,6 +10,8 @@
     "dev": "node --watch-path=src src/server.ts",
     "start": "node src/server.ts",
     "reset-pin": "node src/scripts/reset-pin.ts",
+    "backup": "node src/scripts/backup.ts",
+    "restore": "node src/scripts/restore.ts",
     "seed:demo": "node src/scripts/seed-demo.ts",
     "codegen": "graphql-codegen --config codegen.ts",
     "typecheck": "tsc --noEmit",

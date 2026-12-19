@@ -5,6 +5,7 @@ import { isDuplicateKey } from '../../lib/db/find.ts';
 import { ErrorCode, appError, unauthenticated } from '../../lib/errors/errors.ts';
 import { signToken, type SignedToken } from '../../lib/jwt/jwt.ts';
 import { hashPin, verifyPin } from '../../lib/pin/pin.ts';
+import { hashRecoveryCode, newRecoveryCode, recoveryCodeMatches } from '../../lib/recovery/recovery-code.ts';
 import { fieldError, parseInput } from '../../lib/validation/validation.ts';
 import { tzPhoneSchema } from '../../shared/schemas/phone.ts';
 import { needsSixDigits, pinSchema, SIX_DIGITS_NEEDED } from '../../shared/schemas/pin.ts';
@@ -31,6 +32,8 @@ const loginSchema = z.object({ phone: tzPhoneSchema, pin: pinSchema });
 
 interface LoginResult extends SignedToken {
   user: UserDoc;
+  /** Only when a new recovery code was made: shown to the Owner once. */
+  recoveryCode?: string;
 }
 
 const ALREADY_SET_UP = 'The shop is already set up. Log in instead.';
@@ -48,14 +51,19 @@ export async function needsSetup(): Promise<boolean> {
 export async function signUpOwner(input: unknown): Promise<LoginResult> {
   const { pin, ...data } = parseInput(ownerAccountSchema, input);
   const pinHash = await hashPin(pin);
+  const recoveryCode = newRecoveryCode();
 
   try {
     const user = await mongoose.connection.transaction(async (session) => {
       if (await UserModel.exists({}).session(session)) throw appError(ErrorCode.FORBIDDEN, ALREADY_SET_UP);
       await ShopSetupModel.create([{ _id: 'shop', completedAt: new Date() }], { session });
-      return insertUser({ ...data, role: 'OWNER', pinHash, pinLength: pin.length }, null, session);
+      return insertUser(
+        { ...data, role: 'OWNER', pinHash, pinLength: pin.length, recoveryCodeHash: hashRecoveryCode(recoveryCode) },
+        null,
+        session,
+      );
     });
-    return { ...signToken(user), user };
+    return { ...signToken(user), user, recoveryCode };
   } catch (error) {
     if (isDuplicateKey(error)) {
       throw appError(ErrorCode.FORBIDDEN, ALREADY_SET_UP);
@@ -69,19 +77,29 @@ export async function signUpOwner(input: unknown): Promise<LoginResult> {
  * type the right PIN never use it up; an address that keeps getting it wrong waits out the minute.
  */
 export const FAILED_LOGINS_PER_MINUTE = 10;
-const failedLogins = new RateLimiter(FAILED_LOGINS_PER_MINUTE, 60_000);
+const failedLogins = new RateLimiter('failed-logins', FAILED_LOGINS_PER_MINUTE, 60_000);
 
-/** Logs in from `clientAddress`, refusing an address that has had too many wrong logins this minute. */
-export async function loginFrom(input: unknown, clientAddress: string): Promise<LoginResult> {
-  if (failedLogins.isBlocked(clientAddress)) {
+/** Runs `attempt` for `clientAddress` unless that address has had too many failures this minute; a failure counts. */
+async function limitFailures<T>(clientAddress: string, attempt: () => Promise<T>): Promise<T> {
+  if (await failedLogins.isBlocked(clientAddress)) {
     throw appError(ErrorCode.RATE_LIMITED, 'Too many attempts, try again in a minute.');
   }
   try {
-    return await login(input);
+    return await attempt();
   } catch (error) {
-    failedLogins.record(clientAddress);
+    await failedLogins.record(clientAddress);
     throw error;
   }
+}
+
+/** Logs in from `clientAddress`, refusing an address that has had too many wrong logins this minute. */
+export function loginFrom(input: unknown, clientAddress: string): Promise<LoginResult> {
+  return limitFailures(clientAddress, () => login(input));
+}
+
+/** recoverOwnerPin under the same limit per address as logins. */
+export function recoverOwnerPinFrom(input: unknown, clientAddress: string): Promise<LoginResult> {
+  return limitFailures(clientAddress, () => recoverOwnerPin(input));
 }
 
 export async function login(input: unknown): Promise<LoginResult> {
@@ -116,9 +134,7 @@ export async function changeMyPin(user: UserDoc, input: unknown): Promise<LoginR
   if (needsSixDigits(user.role) && newPin.length !== 6) throw fieldError('newPin', SIX_DIGITS_NEEDED);
   if (newPin === currentPin) throw fieldError('newPin', 'Choose a PIN different from the one you have now.');
 
-  const check = await checkPin(user, currentPin);
-  if (check === 'locked') throw fieldError('currentPin', 'Too many wrong PINs: the account is locked for now. Try again later.');
-  if (check === 'wrong') throw fieldError('currentPin', 'That is not your current PIN.');
+  await proveCurrentPin(user, currentPin, 'currentPin');
 
   const pinHash = await hashPin(newPin);
   const updated = await mongoose.connection.transaction(async (session) => {
@@ -139,9 +155,93 @@ export async function changeMyPin(user: UserDoc, input: unknown): Promise<LoginR
   return { ...signToken(updated), user: updated };
 }
 
+const recoverSchema = z.object({
+  phone: tzPhoneSchema,
+  recoveryCode: z.string().trim().min(1, 'Enter your recovery code').max(40),
+  newPin: pinSchema.refine((pin) => pin.length === 6, SIX_DIGITS_NEEDED),
+});
+
+/** The one answer for an unknown phone, a staff phone or a wrong code, so the form tells nothing away. */
+export const RECOVERY_REFUSED = 'That phone number and recovery code do not match an Owner.';
+
+/**
+ * An Owner who forgot their PIN sets a new 6-digit one with their recovery code. Works while the account is locked
+ * (that is what it is for), and lifts the lock. The code is used up and a new one is returned; every other session
+ * ends.
+ */
+export async function recoverOwnerPin(input: unknown): Promise<LoginResult> {
+  const { phone, recoveryCode, newPin } = parseInput(recoverSchema, input);
+  const owner = await UserModel.findOne({ phone, role: 'OWNER', active: true });
+  if (!owner?.recoveryCodeHash || !recoveryCodeMatches(recoveryCode, owner.recoveryCodeHash)) {
+    throw unauthenticated(RECOVERY_REFUSED);
+  }
+
+  const pinHash = await hashPin(newPin);
+  const nextCode = newRecoveryCode();
+  const updated = await mongoose.connection.transaction(async (session) => {
+    // Matched on the old hash, so the same code can never be used twice, even by two requests at once.
+    const changed = await UserModel.findOneAndUpdate(
+      { _id: owner._id, recoveryCodeHash: owner.recoveryCodeHash },
+      {
+        $set: {
+          pinHash,
+          pinLength: 6,
+          failedPinAttempts: 0,
+          lockedUntil: null,
+          lockCount: 0,
+          recoveryCodeHash: hashRecoveryCode(nextCode),
+        },
+        $inc: { sessionVersion: 1 },
+      },
+      { returnDocument: 'after', session },
+    );
+    if (!changed) throw unauthenticated(RECOVERY_REFUSED);
+    await recordAudit(
+      {
+        actor: changed,
+        action: 'USER_UPDATED',
+        entityType: 'USER',
+        entityId: changed._id,
+        changes: auditChanges([['pin', null, 'changed'], ['recoveryCode', null, 'changed']]),
+        reason: 'Forgot PIN: new PIN set with the recovery code',
+      },
+      session,
+    );
+    return changed;
+  });
+  return { ...signToken(updated), user: updated, recoveryCode: nextCode };
+}
+
+/** A new recovery code for an Owner, given their PIN (wrong PINs count towards the lock). The old code stops working. */
+export async function makeRecoveryCode(owner: UserDoc, pin: string): Promise<string> {
+  await proveCurrentPin(owner, pin, 'pin');
+
+  const code = newRecoveryCode();
+  await mongoose.connection.transaction(async (session) => {
+    await UserModel.updateOne(
+      { _id: owner._id },
+      { $set: { recoveryCodeHash: hashRecoveryCode(code), failedPinAttempts: 0 } },
+      { session },
+    );
+    const had = owner.recoveryCodeHash ? 'old code' : null;
+    await recordAudit(
+      { actor: owner, action: 'USER_UPDATED', entityType: 'USER', entityId: owner._id, changes: auditChanges([['recoveryCode', had, 'new code']]) },
+      session,
+    );
+  });
+  return code;
+}
+
 /** Ends every session of `user`, on every device: their tokens stop working at once. */
 export async function logout(user: UserDoc | null): Promise<void> {
   if (user) await UserModel.updateOne({ _id: user._id }, { $inc: { sessionVersion: 1 } });
+}
+
+/** For a change a logged-in user makes to their own account: throws on `field` unless `pin` is their PIN. */
+async function proveCurrentPin(user: UserDoc, pin: string, field: string): Promise<void> {
+  const check = await checkPin(user, pin);
+  if (check === 'locked') throw fieldError(field, 'Too many wrong PINs: the account is locked for now. Try again later.');
+  if (check === 'wrong') throw fieldError(field, 'That is not your current PIN.');
 }
 
 /**

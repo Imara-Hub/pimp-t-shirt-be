@@ -7,7 +7,7 @@ import { useTestDb } from './db.ts';
 useTestDb();
 
 /** Sends 11 wrong logins claiming to come from `first`, then one claiming `second`; returns the last two answers. */
-async function wrongLogins(trustProxy: boolean, first: string, second: string): Promise<[string, string]> {
+async function wrongLogins(trustProxy: boolean | number, first: string, second: string): Promise<[string, string]> {
   server = createApp({ isDev: false, trustProxy }).listen(0, '127.0.0.1');
   await new Promise<void>((resolve) => server?.once('listening', resolve));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/graphql`;
@@ -22,7 +22,8 @@ async function wrongLogins(trustProxy: boolean, first: string, second: string): 
     return body.errors[0]?.extensions.code ?? '';
   };
   let last = '';
-  for (let i = 0; i < 11; i += 1) last = await send(first);
+  // A fresh made-up address in front each time: what a browser could add before the proxies' own entries.
+  for (let i = 0; i < 11; i += 1) last = await send(`10.9.9.${i}, ${first}`);
   return [last, await send(second)];
 }
 
@@ -34,6 +35,10 @@ afterEach(async () => {
 describe('the login limit behind a proxy', () => {
   it('with TRUST_PROXY, tells devices apart by the address the proxy forwarded', async () => {
     expect(await wrongLogins(true, '203.0.113.9', '198.51.100.4')).toEqual(['RATE_LIMITED', 'UNAUTHENTICATED']);
+  });
+
+  it('with TRUST_PROXY=2 (Vercel, then Render), takes the address the outer proxy saw, not what the browser added', async () => {
+    expect(await wrongLogins(2, '203.0.113.9, 10.0.0.1', '198.51.100.4, 10.0.0.1')).toEqual(['RATE_LIMITED', 'UNAUTHENTICATED']);
   });
 
   it('without it, ignores the header a browser could fake', async () => {

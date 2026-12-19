@@ -17,6 +17,15 @@ type SetupStatus {
   needsSetup: Boolean!
 }
 
+input RecoverOwnerPinInput {
+  "Tanzanian mobile number, e.g. 0712345678."
+  phone: String!
+  "As written down, e.g. 7K3M-Q9TD-2XHC-WP4R; case, spaces and dashes do not matter."
+  recoveryCode: String!
+  "6 digits."
+  newPin: String!
+}
+
 input ChangeMyPinInput {
   currentPin: String!
   "4 or 6 digits; 6 for Owners and Managers."
@@ -28,6 +37,8 @@ type AuthPayload {
   "When the login ends (12 hours after it starts)."
   expiresAt: DateTime!
   user: User!
+  "Only from signUpOwner and recoverOwnerPin: the Owner's new recovery code. Shown once; only a hash is kept."
+  recoveryCode: String
 }
 
 type Query {
@@ -44,6 +55,10 @@ type Mutation {
   logout: Boolean!
   "The logged-in user's new PIN, given the current one. Ends their other sessions; this one carries on."
   changeMyPin(input: ChangeMyPinInput!): AuthPayload!
-  "Public, and works only once: creates the first Owner while the shop has no accounts, and logs them in."
+  "Public, and works only once: creates the first Owner while the shop has no accounts, and logs them in, with a recovery code."
   signUpOwner(input: SignUpOwnerInput!): AuthPayload!
+  "Public. An Owner who forgot their PIN sets a new one with their recovery code, even while locked, and is logged in. The code is used up: a new one comes back. Every other session ends."
+  recoverOwnerPin(input: RecoverOwnerPinInput!): AuthPayload!
+  "Owner. A new recovery code, given the PIN; the old code stops working."
+  newRecoveryCode(pin: String!): String!
 }

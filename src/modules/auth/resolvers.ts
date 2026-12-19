@@ -1,7 +1,7 @@
 import { requirePermission } from '../../graphql/guards.ts';
 import { clearSessionCookie, setSessionCookie } from '../../lib/session/cookie.ts';
 import type { Resolvers } from '../../types/graphql.ts';
-import { changeMyPin, loginFrom, logout, needsSetup, signUpOwner } from './service.ts';
+import { changeMyPin, loginFrom, logout, makeRecoveryCode, needsSetup, recoverOwnerPinFrom, signUpOwner } from './service.ts';
 
 export const authResolvers: Resolvers = {
   Query: {
@@ -28,6 +28,13 @@ export const authResolvers: Resolvers = {
       clearSessionCookie(ctx.request);
       return true;
     },
+    // Public: the Owner cannot log in. Wrong codes count towards the same limit per address as wrong logins.
+    recoverOwnerPin: async (_parent, { input }, ctx) => {
+      const result = await recoverOwnerPinFrom(input, ctx.clientAddress ?? 'unknown');
+      setSessionCookie(ctx.request, result);
+      return result;
+    },
+    newRecoveryCode: (_parent, { pin }, ctx) => makeRecoveryCode(requirePermission(ctx, 'newRecoveryCode'), pin),
     changeMyPin: async (_parent, { input }, ctx) => {
       const result = await changeMyPin(requirePermission(ctx, 'changeMyPin'), input);
       setSessionCookie(ctx.request, result);
