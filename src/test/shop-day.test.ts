@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { shopDate } from '../lib/time/shop-time.ts';
+import { shopDate, shopHour } from '../lib/time/shop-time.ts';
 import { StockMovementModel, VariantModel } from '../modules/stock/model.ts';
 import { useTestDb } from './db.ts';
 import { createTestUser, type TestUser } from './factories.ts';
@@ -15,6 +15,9 @@ const REPORT = /* GraphQL */ `
       byMethod { method amount }
       margin { revenue cost profit }
       shirtsSold
+      topSellers { productName quantity }
+      byHour { hour salesCount }
+      biggestSale
       printOrdersTaken
       unpaid { count total orders { number balance } }
       stock { onHand reserved available costValue priceValue }
@@ -100,11 +103,18 @@ describe('a whole shop day', () => {
       margin: { revenue: 140_000, cost: 40_000, profit: 100_000 },
       // 2 shirts at the till (the refunded one left out) and the 3 of order A.
       shirtsSold: 5,
+      topSellers: [{ productName: 'Classic round neck', quantity: 5 }],
+      biggestSale: 30_000,
       printOrdersTaken: 3,
       unpaid: { count: 1, total: 55_000, orders: [{ number: 'P-000002', balance: 55_000 }] },
       shifts: [{ userName: 'Asha Juma', cashDifference: -1_000 }],
       cashDifference: -1_000,
     });
+
+    // Both till sales, the refunded one too, in the hours they were made (a test running over the hour splits them).
+    const byHour = report.byHour as { hour: number; salesCount: number }[];
+    expect(byHour.reduce((sum, row) => sum + row.salesCount, 0)).toBe(2);
+    expect(byHour.every((row) => row.hour >= 0 && row.hour <= shopHour(new Date()))).toBe(true);
 
     // Every shilling the report counts went through the till, method by method.
     const { shift } = await run<{ shift: { takings: Takings } }>(manager, SHIFT, { id: cashierShift });

@@ -235,6 +235,14 @@ export type Health = {
   uptimeSeconds: Scalars['Int']['output'];
 };
 
+/** Till sales made in one hour of the shop's clock. */
+export type HourSales = {
+  __typename?: 'HourSales';
+  /** 0 to 23. */
+  hour: Scalars['Int']['output'];
+  salesCount: Scalars['Int']['output'];
+};
+
 export type LogSpoilageInput = {
   /** At most the order's shirts of that size. */
   quantity: Scalars['Int']['input'];
@@ -705,6 +713,12 @@ export type Product = {
   updatedAt: Scalars['DateTime']['output'];
 };
 
+export type ProductSold = {
+  __typename?: 'ProductSold';
+  productName: Scalars['String']['output'];
+  quantity: Scalars['Int']['output'];
+};
+
 export type ProductType =
   | 'POLO'
   | 'ROUND_NECK'
@@ -882,6 +896,10 @@ export type RefundSaleInput = {
 
 export type Report = {
   __typename?: 'Report';
+  /** The largest till sale not refunded; 0 when there were none. */
+  biggestSale: Scalars['Money']['output'];
+  /** Till sales made (refunded or not) by hour, only the hours that had any, earliest first. */
+  byHour: Array<HourSales>;
   /** Net money by payment method; methods not used are left out. */
   byMethod: Array<PaymentTotal>;
   /** Counted less expected cash over those shifts: negative is short. */
@@ -898,6 +916,8 @@ export type Report = {
   shirtsSold: Scalars['Int']['output'];
   stock: StockSummary;
   to: Scalars['String']['output'];
+  /** The 5 products with the most shirts handed over, most first, counted like shirtsSold. */
+  topSellers: Array<ProductSold>;
   unpaid: UnpaidBalances;
 };
 
@@ -1350,6 +1370,7 @@ export type ResolversTypes = {
   DateTime: ResolverTypeWrapper<Scalars['DateTime']['output']>;
   DbStatus: DbStatus;
   Health: ResolverTypeWrapper<Health>;
+  HourSales: ResolverTypeWrapper<HourSales>;
   ID: ResolverTypeWrapper<Scalars['ID']['output']>;
   Int: ResolverTypeWrapper<Scalars['Int']['output']>;
   LogSpoilageInput: LogSpoilageInput;
@@ -1385,6 +1406,7 @@ export type ResolversTypes = {
   PrintStage: PrintStage;
   PrintStageEvent: ResolverTypeWrapper<PrintStageEvent>;
   Product: ResolverTypeWrapper<ProductDoc>;
+  ProductSold: ResolverTypeWrapper<ProductSold>;
   ProductType: ProductType;
   Query: ResolverTypeWrapper<Record<PropertyKey, never>>;
   ReceiveStockInput: ReceiveStockInput;
@@ -1451,6 +1473,7 @@ export type ResolversParentTypes = {
   CustomerPage: Omit<CustomerPage, 'items'> & { items: Array<ResolversParentTypes['Customer']> };
   DateTime: Scalars['DateTime']['output'];
   Health: Health;
+  HourSales: HourSales;
   ID: Scalars['ID']['output'];
   Int: Scalars['Int']['output'];
   LogSpoilageInput: LogSpoilageInput;
@@ -1480,6 +1503,7 @@ export type ResolversParentTypes = {
   PrintSizeQuantityInput: PrintSizeQuantityInput;
   PrintStageEvent: PrintStageEvent;
   Product: ProductDoc;
+  ProductSold: ProductSold;
   Query: Record<PropertyKey, never>;
   ReceiveStockInput: ReceiveStockInput;
   RefundSaleInput: RefundSaleInput;
@@ -1570,6 +1594,11 @@ export type HealthResolvers<ContextType = GraphQLContext, ParentType extends Res
   status?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   time?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
   uptimeSeconds?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+};
+
+export type HourSalesResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['HourSales'] = ResolversParentTypes['HourSales']> = {
+  hour?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  salesCount?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
 };
 
 export type MisprintResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['Misprint'] = ResolversParentTypes['Misprint']> = {
@@ -1749,6 +1778,11 @@ export type ProductResolvers<ContextType = GraphQLContext, ParentType extends Re
   updatedAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
 };
 
+export type ProductSoldResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['ProductSold'] = ResolversParentTypes['ProductSold']> = {
+  productName?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  quantity?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+};
+
 export type QueryResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['Query'] = ResolversParentTypes['Query']> = {
   auditLog?: Resolver<ResolversTypes['AuditLogPage'], ParentType, ContextType, RequireFields<QueryAuditLogArgs, 'first' | 'offset'>>;
   customer?: Resolver<ResolversTypes['Customer'], ParentType, ContextType, RequireFields<QueryCustomerArgs, 'id'>>;
@@ -1779,6 +1813,8 @@ export type QueryResolvers<ContextType = GraphQLContext, ParentType extends Reso
 };
 
 export type ReportResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['Report'] = ResolversParentTypes['Report']> = {
+  biggestSale?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+  byHour?: Resolver<Array<ResolversTypes['HourSales']>, ParentType, ContextType>;
   byMethod?: Resolver<Array<ResolversTypes['PaymentTotal']>, ParentType, ContextType>;
   cashDifference?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
   days?: Resolver<Array<ResolversTypes['ReportDay']>, ParentType, ContextType>;
@@ -1790,6 +1826,7 @@ export type ReportResolvers<ContextType = GraphQLContext, ParentType extends Res
   shirtsSold?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
   stock?: Resolver<ResolversTypes['StockSummary'], ParentType, ContextType>;
   to?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  topSellers?: Resolver<Array<ResolversTypes['ProductSold']>, ParentType, ContextType>;
   unpaid?: Resolver<ResolversTypes['UnpaidBalances'], ParentType, ContextType>;
 };
 
@@ -1966,6 +2003,7 @@ export type Resolvers<ContextType = GraphQLContext> = {
   CustomerPage?: CustomerPageResolvers<ContextType>;
   DateTime?: GraphQLScalarType;
   Health?: HealthResolvers<ContextType>;
+  HourSales?: HourSalesResolvers<ContextType>;
   Misprint?: MisprintResolvers<ContextType>;
   Money?: GraphQLScalarType;
   Mutation?: MutationResolvers<ContextType>;
@@ -1984,6 +2022,7 @@ export type Resolvers<ContextType = GraphQLContext> = {
   PrintSizeQuantity?: PrintSizeQuantityResolvers<ContextType>;
   PrintStageEvent?: PrintStageEventResolvers<ContextType>;
   Product?: ProductResolvers<ContextType>;
+  ProductSold?: ProductSoldResolvers<ContextType>;
   Query?: QueryResolvers<ContextType>;
   Report?: ReportResolvers<ContextType>;
   ReportDay?: ReportDayResolvers<ContextType>;

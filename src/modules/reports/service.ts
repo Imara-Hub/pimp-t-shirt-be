@@ -1,7 +1,7 @@
 import type { QueryFilter } from 'mongoose';
 import { z } from 'zod';
 import { fieldError, parseInput } from '../../lib/validation/validation.ts';
-import { nextDate, shopDate, shopDayStart } from '../../lib/time/shop-time.ts';
+import { nextDate, shopDate, shopDayStart, shopHour } from '../../lib/time/shop-time.ts';
 import { PAYMENT_METHODS, type PaymentMethod } from '../../shared/constants/payments.ts';
 import { ProductModel } from '../catalogue/model.ts';
 import { PrintOrderModel, type PrintOrderDoc } from '../print-orders/model.ts';
@@ -14,6 +14,8 @@ import { VariantModel } from '../stock/model.ts';
 export const MAX_REPORT_DAYS = 92;
 /** Unpaid orders listed on the report; the count and total cover them all. */
 const UNPAID_LISTED = 50;
+/** Products listed among the best sellers. */
+const TOP_SELLERS = 5;
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must be a date like 2026-12-17');
 
@@ -42,6 +44,9 @@ export interface ReportData {
   byMethod: { method: PaymentMethod; amount: number }[];
   margin: { revenue: number; cost: number; profit: number };
   shirtsSold: number;
+  topSellers: { productName: string; quantity: number }[];
+  byHour: { hour: number; salesCount: number }[];
+  biggestSale: number;
   printOrdersTaken: number;
   unpaid: { count: number; total: number; orders: PrintOrderDoc[] };
   stock: { onHand: number; reserved: number; available: number; lowCount: number; outCount: number; costValue: number; priceValue: number };
@@ -52,7 +57,8 @@ export interface ReportData {
 /**
  * What the shop took and how it stands, for shop days `from` to `to` inclusive. Money is counted when it comes in or
  * goes back out (like the shifts): till sales, print-order payments, and the refunds of both. The margin covers goods
- * handed over in the range: till sales not refunded, and print orders collected; so do the shirts sold. Unpaid balances and stock are as
+ * handed over in the range: till sales not refunded, and print orders collected; so do the shirts sold and the best
+ * sellers. Sales by hour count every till sale made, refunded or not. Unpaid balances and stock are as
  * they are now.
  */
 export async function buildReport(input: unknown): Promise<ReportData> {
@@ -69,7 +75,7 @@ export async function buildReport(input: unknown): Promise<ReportData> {
     SaleModel.find({ 'refund.refundedAt': inRange }, { total: 1, payments: 1, refund: 1 }).lean(),
     PrintOrderModel.find({ 'payments.paidAt': inRange }, { payments: 1 }).lean(),
     PrintOrderModel.find({ 'cancellation.cancelledAt': inRange }, { cancellation: 1 }).lean(),
-    PrintOrderModel.find({ 'collected.at': inRange }, { total: 1, lines: 1 }).lean(),
+    PrintOrderModel.find({ 'collected.at': inRange }, { total: 1, lines: 1, productName: 1 }).lean(),
     ShiftModel.find({ closedAt: inRange }).sort({ closedAt: 1 }).exec(),
     PrintOrderModel.countDocuments({ createdAt: inRange }),
   ]);
@@ -82,7 +88,8 @@ export async function buildReport(input: unknown): Promise<ReportData> {
   }
   for (const order of cancelled) if (order.cancellation) book.add(order.cancellation.cancelledAt, 'print', order.cancellation.refunds, -1);
 
-  const soldShirts = sales.filter((sale) => sale.status === 'COMPLETED').flatMap((sale) => sale.lines);
+  const completed = sales.filter((sale) => sale.status === 'COMPLETED');
+  const soldShirts = completed.flatMap((sale) => sale.lines);
   const collectedLines = collected.flatMap((order) => order.lines);
   const sold = [...soldShirts, ...collectedLines];
   const revenue = sold.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
@@ -91,6 +98,12 @@ export async function buildReport(input: unknown): Promise<ReportData> {
     (sum, line) => sum + line.quantity,
     0,
   );
+  const byProduct = new Map<string, number>();
+  const count = (productName: string, quantity: number) => byProduct.set(productName, (byProduct.get(productName) ?? 0) + quantity);
+  for (const line of soldShirts) count(line.productName, line.quantity);
+  for (const order of collected) for (const line of order.lines) if (line.kind === 'SHIRT') count(order.productName, line.quantity);
+  const byHour = new Map<number, number>();
+  for (const sale of sales) byHour.set(shopHour(sale.createdAt), (byHour.get(shopHour(sale.createdAt)) ?? 0) + 1);
 
   return {
     from,
@@ -100,6 +113,12 @@ export async function buildReport(input: unknown): Promise<ReportData> {
     byMethod: book.methodRows(),
     margin: { revenue, cost, profit: revenue - cost },
     shirtsSold,
+    topSellers: [...byProduct]
+      .map(([productName, quantity]) => ({ productName, quantity }))
+      .sort((a, b) => b.quantity - a.quantity || a.productName.localeCompare(b.productName))
+      .slice(0, TOP_SELLERS),
+    byHour: [...byHour].map(([hour, salesCount]) => ({ hour, salesCount })).sort((a, b) => a.hour - b.hour),
+    biggestSale: Math.max(0, ...completed.map((sale) => sale.total)),
     printOrdersTaken,
     unpaid: await unpaidBalances(),
     stock: await stockSummary(),
