@@ -51,21 +51,24 @@ Create a `.env` file at the repo root (it is gitignored, never commit it):
 
 While the shop has no accounts, `setupStatus` returns `needsSetup: true` and the app shows sign-up. The
 `signUpOwner` mutation creates the first Owner and logs them in; it refuses once any account exists. The
-Owner then creates the other staff with `createUser`.
+Owner then adds the other staff with `createUser`: a name, a role and a PIN the Owner chooses. A phone number is
+needed for Owners only (their recovery code goes with it); no two active accounts may share a name.
 
 ## Logins
 
+- **Tap your name, type your PIN:** the public `loginNames` query lists the active accounts' names (no phone or role)
+  for the login page, and `login` takes the tapped account's id and its PIN.
 - **The login lives only in a cookie** (`pmt_session`): HttpOnly, so the page's scripts never see it, and
   SameSite=Strict, so other sites cannot send it. `login`, `signUpOwner`, `recoverOwnerPin` and `changeMyPin` set it; it lasts 12
   hours. An `Authorization` header is ignored.
 - **`logout`** clears the cookie and ends every session of that user, on every device.
-- **PINs:** 4 or 6 digits, but Owners and Managers need 6. An Owner or Manager still on a 4-digit PIN (from before
-  this rule) can log in, but `me.mustChangePin` is true and everything else answers `PIN_CHANGE_REQUIRED` until
-  they choose a 6-digit PIN with `changeMyPin`. Making someone a Manager needs a 6-digit PIN for them first.
+- **PINs:** 4 or 6 digits, but Owners and Managers need 6. An Owner or Manager on a 4-digit PIN (from before this
+  rule, or just promoted) has `me.mustChangePin` true and the app reminds them to choose 6 digits with `changeMyPin`
+  (the Settings page); nothing is blocked.
 
 ## Limits
 
-- **Logins:** an address that gets the phone number or PIN wrong 10 times in a minute waits out the minute; right
+- **Logins:** an address that gets the PIN wrong 10 times in a minute waits out the minute; right
   PINs are never counted, so staff logging in normally are never held up. On top of that, an account locks after 5 wrong PINs in a row,
   for longer each time: 15 minutes, then 1 hour, then 24 hours, until a successful login (the Owner can unlock it at
   once by setting a new PIN on the Staff page).

@@ -15,7 +15,7 @@ async function wrongLogins(trustProxy: boolean | number, first: string, second: 
     const response = await fetch(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-forwarded-for': from },
-      body: JSON.stringify({ query: 'mutation { login(input: { phone: "0754999000", pin: "0000" }) { expiresAt } }' }),
+      body: JSON.stringify({ query: 'mutation { login(input: { userId: "0123456789abcdef01234567", pin: "0000" }) { expiresAt } }' }),
       signal: AbortSignal.timeout(10_000),
     });
     const body = (await response.json()) as { errors: { extensions: { code: string } }[] };

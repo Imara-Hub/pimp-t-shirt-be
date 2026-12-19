@@ -3,8 +3,8 @@ import { ROLES, type Role } from '../../shared/constants/roles.ts';
 
 interface UserRecord {
   name: string;
-  /** Normalised to +255XXXXXXXXX. */
-  phone: string;
+  /** Normalised to +255XXXXXXXXX. Owners must have one (their recovery code goes with it); for staff it is optional. */
+  phone: string | null;
   pinHash: string;
   /** How many digits the PIN has (4 or 6), so Owners and Managers can be held to 6. Never the PIN itself. */
   pinLength: number;
@@ -26,7 +26,7 @@ interface UserRecord {
 const userSchema = new Schema<UserRecord>(
   {
     name: { type: String, required: true, trim: true },
-    phone: { type: String, required: true, unique: true },
+    phone: { type: String, default: null },
     pinHash: { type: String, required: true },
     // Accounts from before this field get it at their next login, from the PIN typed.
     pinLength: { type: Number, enum: [4, 6], required: true, default: 4 },
@@ -41,6 +41,24 @@ const userSchema = new Schema<UserRecord>(
   { timestamps: true },
 );
 
+// Unique only when set: many staff can have no phone.
+userSchema.index(
+  { phone: 1 },
+  { unique: true, name: 'phone_unique_when_set', partialFilterExpression: { phone: { $type: 'string' } } },
+);
+
 export type UserDoc = HydratedDocument<UserRecord>;
 
 export const UserModel = model<UserRecord>('User', userSchema);
+
+/**
+ * Databases from before phones were optional have a phone index that allows only one account without a phone. Drops
+ * it once, then builds the index above. Run at start-up.
+ */
+export async function dropOldPhoneIndex(): Promise<void> {
+  // A database with no users yet has no collection to look at.
+  const indexes = await UserModel.collection.indexes().catch(() => []);
+  if (!indexes.some((index) => index.name === 'phone_1')) return;
+  await UserModel.collection.dropIndex('phone_1');
+  await UserModel.createIndexes();
+}

@@ -202,9 +202,10 @@ export type CreateSaleInput = {
 };
 
 export type CreateUserInput = {
+  /** Staff log in by tapping their name, so no two active accounts share one. */
   name: Scalars['String']['input'];
-  /** Tanzanian mobile number, e.g. 0712345678. */
-  phone: Scalars['String']['input'];
+  /** Tanzanian mobile number, e.g. 0712345678. Needed for Owners only. */
+  phone?: InputMaybe<Scalars['String']['input']>;
   /** 4 or 6 digits; 6 for Owners and Managers. */
   pin: Scalars['String']['input'];
   role: Role;
@@ -271,9 +272,16 @@ export type LogSpoilageInput = {
 };
 
 export type LoginInput = {
-  /** Tanzanian mobile number, e.g. 0712345678. */
-  phone: Scalars['String']['input'];
   pin: Scalars['String']['input'];
+  /** The account tapped on the login page (from loginNames). */
+  userId: Scalars['ID']['input'];
+};
+
+/** Someone who can log in, as the login page lists them: the name only. */
+export type LoginName = {
+  __typename?: 'LoginName';
+  id: Scalars['ID']['output'];
+  name: Scalars['String']['output'];
 };
 
 /** Shirts ruined in printing: written off and replaced from the shelf. */
@@ -791,6 +799,8 @@ export type Query = {
   customers: CustomerPage;
   /** Public liveness check. No login required. */
   health: Health;
+  /** Public: the active accounts' names, A to Z, for the login page. No phone or role. */
+  loginNames: Array<LoginName>;
   /** Sizes and colours of active products at or below their low-stock level, emptiest first. */
   lowStock: Array<Variant>;
   /** The logged-in user. */
@@ -1300,7 +1310,7 @@ export type UpdateProductInput = {
   price?: InputMaybe<Scalars['Money']['input']>;
 };
 
-/** Only the fields you send are changed. Setting a new PIN also unlocks the account and logs the user out of every device. Owners and Managers need a 6-digit PIN, so making someone one needs a 6-digit PIN first. */
+/** Only the fields you send are changed. Setting a new PIN also unlocks the account and logs the user out of every device. Owners and Managers need a 6-digit PIN; someone made one while on 4 digits is reminded to choose 6. */
 export type UpdateUserInput = {
   active?: InputMaybe<Scalars['Boolean']['input']>;
   name?: InputMaybe<Scalars['String']['input']>;
@@ -1317,11 +1327,11 @@ export type User = {
   /** True once an Owner has a recovery code to get back in with if they forget their PIN. */
   hasRecoveryCode: Scalars['Boolean']['output'];
   id: Scalars['ID']['output'];
-  /** True for an Owner or Manager still on a 4-digit PIN: they must choose a 6-digit one (changeMyPin) before anything else. */
+  /** True for an Owner or Manager still on a 4-digit PIN: the app reminds them to choose a 6-digit one (changeMyPin). Nothing is blocked. */
   mustChangePin: Scalars['Boolean']['output'];
   name: Scalars['String']['output'];
-  /** Normalised to +255XXXXXXXXX. */
-  phone: Scalars['String']['output'];
+  /** Normalised to +255XXXXXXXXX. Owners always have one; staff may not. */
+  phone?: Maybe<Scalars['String']['output']>;
   role: Role;
   /** Completed till sales since the 1st of this month, shop time. Owner only; null for others. */
   salesThisMonth?: Maybe<StaffSales>;
@@ -1451,6 +1461,7 @@ export type ResolversTypes = {
   Int: ResolverTypeWrapper<Scalars['Int']['output']>;
   LogSpoilageInput: LogSpoilageInput;
   LoginInput: LoginInput;
+  LoginName: ResolverTypeWrapper<LoginName>;
   Misprint: ResolverTypeWrapper<MisprintRecord>;
   Money: ResolverTypeWrapper<Scalars['Money']['output']>;
   MovePrintJobInput: MovePrintJobInput;
@@ -1558,6 +1569,7 @@ export type ResolversParentTypes = {
   Int: Scalars['Int']['output'];
   LogSpoilageInput: LogSpoilageInput;
   LoginInput: LoginInput;
+  LoginName: LoginName;
   Misprint: MisprintRecord;
   Money: Scalars['Money']['output'];
   MovePrintJobInput: MovePrintJobInput;
@@ -1688,6 +1700,11 @@ export type HealthResolvers<ContextType = GraphQLContext, ParentType extends Res
 export type HourSalesResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['HourSales'] = ResolversParentTypes['HourSales']> = {
   hour?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
   salesCount?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+};
+
+export type LoginNameResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['LoginName'] = ResolversParentTypes['LoginName']> = {
+  id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
+  name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
 };
 
 export type MisprintResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['Misprint'] = ResolversParentTypes['Misprint']> = {
@@ -1890,6 +1907,7 @@ export type QueryResolvers<ContextType = GraphQLContext, ParentType extends Reso
   customerSummary?: Resolver<ResolversTypes['CustomerSummary'], ParentType, ContextType>;
   customers?: Resolver<ResolversTypes['CustomerPage'], ParentType, ContextType, RequireFields<QueryCustomersArgs, 'first' | 'offset'>>;
   health?: Resolver<ResolversTypes['Health'], ParentType, ContextType>;
+  loginNames?: Resolver<Array<ResolversTypes['LoginName']>, ParentType, ContextType>;
   lowStock?: Resolver<Array<ResolversTypes['Variant']>, ParentType, ContextType>;
   me?: Resolver<ResolversTypes['User'], ParentType, ContextType>;
   myShift?: Resolver<Maybe<ResolversTypes['Shift']>, ParentType, ContextType>;
@@ -2081,7 +2099,7 @@ export type UserResolvers<ContextType = GraphQLContext, ParentType extends Resol
   id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
   mustChangePin?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
-  phone?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  phone?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   role?: Resolver<ResolversTypes['Role'], ParentType, ContextType>;
   salesThisMonth?: Resolver<Maybe<ResolversTypes['StaffSales']>, ParentType, ContextType>;
   updatedAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
@@ -2110,6 +2128,7 @@ export type Resolvers<ContextType = GraphQLContext> = {
   DateTime?: GraphQLScalarType;
   Health?: HealthResolvers<ContextType>;
   HourSales?: HourSalesResolvers<ContextType>;
+  LoginName?: LoginNameResolvers<ContextType>;
   Misprint?: MisprintResolvers<ContextType>;
   Money?: GraphQLScalarType;
   Mutation?: MutationResolvers<ContextType>;

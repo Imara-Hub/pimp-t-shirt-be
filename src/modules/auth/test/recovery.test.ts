@@ -5,6 +5,7 @@ import { errorCode, execute, send, sessionTokenFrom } from '../../../test/graphq
 import { itEnforcesPermissions } from '../../../test/permissions.ts';
 import { AuditLogModel } from '../../audit/model.ts';
 import { UserModel } from '../../users/model.ts';
+import { loginInput } from '../../../test/login.ts';
 import { RECOVERY_REFUSED } from '../service.ts';
 
 useTestDb();
@@ -48,8 +49,8 @@ function recover(recoveryCode: string, newPin = '246802', phone = PHONE, clientA
   return execute<RecoverData>(RECOVER, { variables: { input: { phone, recoveryCode, newPin } }, clientAddress });
 }
 
-const loginWith = (pin: string, phone = PHONE) =>
-  execute<{ login: { recoveryCode: string | null; user: { id: string } } }>(LOGIN, { variables: { input: { phone, pin } } });
+const loginWith = async (pin: string, phone = PHONE) =>
+  execute<{ login: { recoveryCode: string | null; user: { id: string } } }>(LOGIN, { variables: { input: await loginInput(phone, pin) } });
 
 describe('recovery code', () => {
   it('is given once at sign-up; only a hash is kept, and a login never shows it', async () => {
@@ -93,7 +94,7 @@ describe('recovery code', () => {
     for (const [code, phone] of [
       ['AAAA-AAAA-AAAA-AAAA', PHONE],
       ['AAAA-AAAA-AAAA-AAAA', '0799999999'],
-      ['AAAA-AAAA-AAAA-AAAA', cashier.user.phone],
+      ['AAAA-AAAA-AAAA-AAAA', cashier.user.phone ?? ''],
     ] as const) {
       const result = await recover(code, '246802', phone);
       expect(errorCode(result)).toBe('UNAUTHENTICATED');

@@ -23,9 +23,15 @@ function sixDigitsFor(role: Role, pin: string, context: z.RefinementCtx): void {
 /** The first Owner's account, at sign-up. */
 export const ownerAccountSchema = newAccountSchema.superRefine(({ pin }, context) => sixDigitsFor('OWNER', pin, context));
 
+export const OWNER_NEEDS_PHONE = 'An Owner needs a phone number: their recovery code goes with it.';
+
+/** Staff need no phone (they tap their name to log in); Owners do. */
 const createUserSchema = newAccountSchema
-  .extend({ role: z.enum(ROLES) })
-  .superRefine(({ role, pin }, context) => sixDigitsFor(role, pin, context));
+  .extend({ phone: tzPhoneSchema.nullish(), role: z.enum(ROLES) })
+  .superRefine(({ role, pin, phone }, context) => {
+    sixDigitsFor(role, pin, context);
+    if (role === 'OWNER' && !phone) context.addIssue({ code: 'custom', path: ['phone'], message: OWNER_NEEDS_PHONE });
+  });
 
 const updateUserSchema = z
   .object({
@@ -39,7 +45,7 @@ const updateUserSchema = z
 
 interface NewUser {
   name: string;
-  phone: string;
+  phone: string | null;
   role: Role;
   pinHash: string;
   pinLength: number;
@@ -52,9 +58,23 @@ export function listUsers(): Promise<UserDoc[]> {
 
 /** Creates a staff account. `actor` null records the new user as creating their own account. */
 export async function createUser(actor: UserDoc | null, input: unknown): Promise<UserDoc> {
-  const { pin, ...data } = parseInput(createUserSchema, input);
+  const { pin, phone, ...data } = parseInput(createUserSchema, input);
   const pinHash = await hashPin(pin);
-  return writeUser((session) => insertUser({ ...data, pinHash, pinLength: pin.length }, actor, session));
+  return writeUser(async (session) => {
+    await requireNameFree(data.name, null, session);
+    return insertUser({ ...data, phone: phone ?? null, pinHash, pinLength: pin.length }, actor, session);
+  });
+}
+
+/**
+ * Staff log in by tapping their name, so no two active accounts may share one (case ignored). `exceptId` is the
+ * account being changed.
+ */
+async function requireNameFree(name: string, exceptId: string | null, session: ClientSession): Promise<void> {
+  const taken = await UserModel.exists({ name, active: true, ...(exceptId ? { _id: { $ne: exceptId } } : {}) })
+    .collation({ locale: 'en', strength: 2 })
+    .session(session);
+  if (taken) throw fieldError('name', `${name} is already on the team: add something to tell them apart, like a surname.`);
 }
 
 /**
@@ -102,12 +122,13 @@ async function applyUserChanges(
   return writeUser(async (session) => {
     const user = await findUser(id, session);
 
+    // Promotion on a 4-digit PIN is allowed: the app reminds them to choose 6 digits (mustChangePin).
     const role = changes.role ?? user.role;
     if (changes.pin != null && needsSixDigits(role) && changes.pin.length !== 6) throw fieldError('pin', SIX_DIGITS_NEEDED);
-    const promotedOnShortPin = changes.role != null && changes.role !== user.role && !changes.pin && needsSixDigits(role) && user.pinLength !== 6;
-    if (promotedOnShortPin) {
-      throw fieldError('role', `${SIX_DIGITS_NEEDED}: give ${user.name} a new 6-digit PIN first.`);
-    }
+    if (role === 'OWNER' && !(changes.phone ?? user.phone)) throw fieldError('phone', OWNER_NEEDS_PHONE);
+    const name = changes.name ?? user.name;
+    const active = changes.active ?? user.active;
+    if (active && (name !== user.name || !user.active)) await requireNameFree(name, user.id, session);
 
     if (changes.active === false && user.id === actor.id) {
       throw fieldError('active', 'You cannot deactivate your own account.');
@@ -190,7 +211,7 @@ const resetPinSchema = z.object({ phone: tzPhoneSchema });
 /**
  * The way back in for an Owner who forgot their PIN, run on the server (`yarn reset-pin <phone>`), since only an Owner
  * can reset PINs in the app. Sets a random 6-digit PIN, unlocks the account and logs it out everywhere, like any PIN
- * change, recorded in the audit log as the Owner's own change. The Owner then picks their own PIN on the Staff page.
+ * change, recorded in the audit log as the Owner's own change. The Owner then picks their own PIN on the Settings page.
  */
 export async function resetOwnerPin(phone: string): Promise<{ name: string; pin: string }> {
   const parsed = parseInput(resetPinSchema, { phone });

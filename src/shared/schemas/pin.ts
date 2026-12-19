@@ -13,7 +13,7 @@ export function needsSixDigits(role: Role): boolean {
   return SIX_DIGIT_ROLES.includes(role);
 }
 
-/** True for an Owner or Manager still on a 4-digit PIN: they must choose a 6-digit one before anything else. */
+/** True for an Owner or Manager still on a 4-digit PIN: the app reminds them to choose a 6-digit one. */
 export function mustChangePin(user: { role: Role; pinLength: number }): boolean {
   return needsSixDigits(user.role) && user.pinLength !== 6;
 }

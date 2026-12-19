@@ -4,9 +4,10 @@ import { createTestUser, type TestUser } from '../../../test/factories.ts';
 import type { Role } from '../../../shared/constants/roles.ts';
 import { errorCode, execute } from '../../../test/graphql.ts';
 import { itEnforcesPermissions } from '../../../test/permissions.ts';
-import { login, signUpOwner } from '../../auth/service.ts';
+import { signUpOwner } from '../../auth/service.ts';
 import { UserModel } from '../../users/model.ts';
 import { deactivateUser, updateUser } from '../../users/service.ts';
+import { loginByPhone } from '../../../test/login.ts';
 import { AuditLogModel } from '../model.ts';
 
 interface EntryView {
@@ -146,7 +147,7 @@ describe('audit entries for staff changes', () => {
     const { user } = await setUpUser('CASHIER', { phone: '0712345678', pin: '4321' });
 
     for (let attempt = 0; attempt < 5; attempt += 1) {
-      await login({ phone: '0712345678', pin: '0000' }).catch(() => undefined);
+      await loginByPhone('0712345678', '0000').catch(() => undefined);
     }
 
     const entries = await entriesFor(user.id);
