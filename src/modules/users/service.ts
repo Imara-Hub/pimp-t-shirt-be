@@ -36,12 +36,13 @@ const createUserSchema = newAccountSchema
 const updateUserSchema = z
   .object({
     name: nameSchema.nullish(),
+    // Left out: unchanged. null: removed (staff only; an Owner keeps theirs).
     phone: tzPhoneSchema.nullish(),
     pin: pinSchema.nullish(),
     role: z.enum(ROLES).nullish(),
     active: z.boolean().nullish(),
   })
-  .refine(hasChanges, 'nothing to update');
+  .refine((input) => hasChanges(input) || input.phone === null, 'nothing to update');
 
 interface NewUser {
   name: string;
@@ -125,7 +126,8 @@ async function applyUserChanges(
     // Promotion on a 4-digit PIN is allowed: the app reminds them to choose 6 digits (mustChangePin).
     const role = changes.role ?? user.role;
     if (changes.pin != null && needsSixDigits(role) && changes.pin.length !== 6) throw fieldError('pin', SIX_DIGITS_NEEDED);
-    if (role === 'OWNER' && !(changes.phone ?? user.phone)) throw fieldError('phone', OWNER_NEEDS_PHONE);
+    const phone = changes.phone === undefined ? user.phone : changes.phone;
+    if (role === 'OWNER' && !phone) throw fieldError('phone', OWNER_NEEDS_PHONE);
     const name = changes.name ?? user.name;
     const active = changes.active ?? user.active;
     if (active && (name !== user.name || !user.active)) await requireNameFree(name, user.id, session);
@@ -146,7 +148,7 @@ async function applyUserChanges(
 
     const audited = auditChanges([
       ['name', user.name, changes.name ?? user.name],
-      ['phone', user.phone, changes.phone ?? user.phone],
+      ['phone', user.phone, phone],
       ['role', user.role, changes.role ?? user.role],
       ['active', user.active, changes.active ?? user.active],
       // Never the PIN or its hash: only the fact that it changed.
@@ -155,7 +157,7 @@ async function applyUserChanges(
     if (audited.length === 0) return user;
 
     if (changes.name != null) user.name = changes.name;
-    if (changes.phone != null) user.phone = changes.phone;
+    user.phone = phone;
     if (changes.role != null) user.role = changes.role;
     if (changes.active != null) user.active = changes.active;
     if (pinHash && changes.pin) {

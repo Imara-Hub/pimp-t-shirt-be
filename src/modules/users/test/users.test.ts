@@ -103,6 +103,24 @@ describe('staff management', () => {
     ]);
   });
 
+  it("removes a staff member's phone when sent as null, but never an Owner's", async () => {
+    const { user } = await createTestUser('CASHIER');
+    const cleared = await asOwner(UPDATE, { id: user.id, input: { phone: null } });
+    expect(cleared.errors).toBeUndefined();
+    expect((await UserModel.findById(user.id).orFail()).phone).toBeNull();
+    // Left out, it stays as it is.
+    const { user: other } = await createTestUser('CASHIER');
+    await asOwner(UPDATE, { id: other.id, input: { name: 'Renamed' } });
+    expect((await UserModel.findById(other.id).orFail()).phone).toBe(other.phone);
+
+    const { user: owner } = await createTestUser('OWNER');
+    const refused = await asOwner(UPDATE, { id: owner.id, input: { phone: null } });
+    expect(refused.errors?.[0]?.extensions?.issues).toEqual([
+      { path: 'phone', message: 'An Owner needs a phone number: their recovery code goes with it.' },
+    ]);
+    expect((await UserModel.findById(owner.id).orFail()).phone).toBe(owner.phone);
+  });
+
   it('keeps names apart (case ignored), since staff tap their name to log in', async () => {
     await asOwner(CREATE, { input: { name: 'Asha', pin: '2468', role: 'CASHIER' } });
     const clash = await asOwner(CREATE, { input: { name: 'asha', pin: '1357', role: 'CASHIER' } });
