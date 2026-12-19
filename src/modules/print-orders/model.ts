@@ -19,8 +19,8 @@ export interface PlacementRecord {
 }
 
 /**
- * A priced line, kept as it was when ordered. A SHIRT line is one size: its unit price is the shirt plus all its
- * prints. Fee lines have no shirt.
+ * A priced line, kept as it was when ordered. A SHIRT line is one size of the plain shirt at its catalogue price; the
+ * printing is charged on the DTF_SHEETS line, and the fees on lines of their own. Only SHIRT lines have a shirt.
  */
 export interface PrintLineRecord {
   kind: PrintLineKind;
@@ -57,7 +57,7 @@ export interface MisprintRecord {
   sku: string;
   quantity: number;
   reason: string;
-  /** What the ruined shirts cost the shop: shirt plus print, per the order line. */
+  /** What the ruined shirts cost the shop: the shirt's cost on the order line, times how many. */
   wasteCost: number;
   actorId: Types.ObjectId;
   actorName: string;

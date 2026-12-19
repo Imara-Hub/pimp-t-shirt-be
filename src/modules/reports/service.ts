@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { fieldError, parseInput } from '../../lib/validation/validation.ts';
-import { nextDate, shopDate, shopDayStart, shopHour } from '../../lib/time/shop-time.ts';
+import { isCalendarDate, nextDate, shopDate, shopDayStart, shopHour } from '../../lib/time/shop-time.ts';
 import { PAYMENT_METHODS, type PaymentMethod } from '../../shared/constants/payments.ts';
 import { ProductModel } from '../catalogue/model.ts';
 import { OWING, owingTotals, PrintOrderModel, type PrintOrderDoc } from '../print-orders/model.ts';
@@ -16,7 +16,11 @@ const UNPAID_LISTED = 50;
 /** Products listed among the best sellers. */
 const TOP_SELLERS = 5;
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must be a date like 2026-12-17');
+const dateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'must be a date like 2026-12-17', abort: true })
+  // JavaScript reads 2026-02-30 as 2 March and 2026-13-01 as no date at all: only real calendar days pass.
+  .refine((date) => isCalendarDate(date), 'is not a real date');
 
 const reportSchema = z.object({ input: z.object({ from: dateSchema, to: dateSchema }) });
 

@@ -7,11 +7,12 @@
  * left open. Everything goes through the same services as the app, so stock, takings and the activity log add up;
  * each step is then moved back to the day and hour it stands for.
  *
- * Refuses to run in production, or twice on the same database.
+ * Refuses to run in production, on a database that is not on this computer (it adds staff with PIN 1234, which must
+ * never reach the live shop), or twice on the same database.
  */
 import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
-import { connectDb, disconnectDb } from '../config/db.ts';
+import { connectDb, disconnectDb, isLocalMongoUri } from '../config/db.ts';
 import { env } from '../config/env.ts';
 import { createProduct, updatePricingSettings } from '../modules/catalogue/service.ts';
 import type { ProductDoc } from '../modules/catalogue/model.ts';
@@ -452,6 +453,9 @@ function daySteps(shop: Shop, day: number, closeOff: number, closeNote: string |
 
 async function main(): Promise<void> {
   if (env.NODE_ENV === 'production') throw new Error('The demo data is for trying the app locally, never production.');
+  if (!isLocalMongoUri(env.MONGODB_URI)) {
+    throw new Error('The demo data only goes into a database on this computer (localhost): MONGODB_URI points elsewhere.');
+  }
   await connectDb(env.MONGODB_URI);
   try {
     if (await UserModel.exists({ phone: '+255754111001' })) {

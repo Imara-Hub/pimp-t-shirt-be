@@ -22,6 +22,12 @@ export function shopDayStart(date: string): Date {
   return new Date(`${date}T00:00:00${SHOP_OFFSET}`);
 }
 
+/** True when a YYYY-MM-DD string names a day that exists, e.g. not 2026-02-30 or 2026-13-01. */
+export function isCalendarDate(date: string): boolean {
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+}
+
 /** The next calendar day after a YYYY-MM-DD date. */
 export function nextDate(date: string): string {
   const next = new Date(`${date}T00:00:00Z`);

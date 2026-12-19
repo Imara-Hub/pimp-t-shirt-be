@@ -32,6 +32,9 @@ describe('report', () => {
     expect(await issue('2026-03-02', '2026-03-01')).toEqual([{ path: 'to', message: 'must be on or after the start date' }]);
     expect(await issue('2026-01-01', '2026-06-01')).toEqual([{ path: 'to', message: 'a report covers at most 92 days' }]);
     expect(await issue('17/12/2026', '2026-12-17')).toEqual([expect.objectContaining({ path: 'input.from' })]);
+    // Days that do not exist are refused, not read as another day or turned into a server error.
+    expect(await issue('2026-02-30', '2026-03-02')).toEqual([{ path: 'input.from', message: 'is not a real date' }]);
+    expect(await issue('2026-12-01', '2026-13-01')).toEqual([{ path: 'input.to', message: 'is not a real date' }]);
   });
 });
 

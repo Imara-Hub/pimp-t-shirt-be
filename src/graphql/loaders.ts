@@ -6,7 +6,6 @@ import { salesByCashier, type SalesTotals } from '../modules/sales/service.ts';
 import { startOfShopMonth } from '../lib/time/shop-time.ts';
 import { VariantModel, type VariantDoc } from '../modules/stock/model.ts';
 
-/** Batches lookups made while resolving one request, so a list of 100 rows costs one query, not 100. */
 /** Loads documents by id in one query; a missing id gives null. */
 function byIdLoader<T extends { id: string }>(find: (ids: readonly string[]) => Promise<T[]>) {
   return new DataLoader<string, T | null>(async (ids) => {
@@ -16,6 +15,7 @@ function byIdLoader<T extends { id: string }>(find: (ids: readonly string[]) => 
   });
 }
 
+/** Batches lookups made while resolving one request, so a list of 100 rows costs one query, not 100. */
 export function createLoaders() {
   return {
     product: byIdLoader<ProductDoc>((ids) => ProductModel.find({ _id: { $in: ids } }).exec()),

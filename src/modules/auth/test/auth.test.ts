@@ -6,6 +6,8 @@ import { errorCode, execute } from '../../../test/graphql.ts';
 import { itEnforcesPermissions } from '../../../test/permissions.ts';
 import { UserModel } from '../../users/model.ts';
 import { deactivateUser } from '../../users/service.ts';
+import { AuditLogModel } from '../../audit/model.ts';
+import { INVALID_CREDENTIALS } from '../service.ts';
 
 interface LoginData {
   login: { token: string; expiresAt: string; user: { id: string; phone: string; role: string } };
@@ -60,14 +62,19 @@ describe('login', () => {
     expect(me.data?.me).toMatchObject({ id: result.data?.login.user.id, role: 'CASHIER' });
   });
 
-  it('gives the same answer for a wrong PIN and an unknown phone', async () => {
+  it('gives the same answer for a wrong PIN, an unknown phone and a locked account, so numbers cannot be probed', async () => {
     const wrongPin = await loginWith('9999');
     const unknownPhone = await loginWith(PIN, '0799999999');
+    await failTimes(4);
+    const locked = await loginWith(PIN);
 
-    for (const result of [wrongPin, unknownPhone]) {
+    for (const result of [wrongPin, unknownPhone, locked]) {
       expect(errorCode(result)).toBe('UNAUTHENTICATED');
-      expect(result.errors?.[0]?.message).toBe('Invalid phone number or PIN.');
+      expect(result.errors?.[0]?.message).toBe(INVALID_CREDENTIALS);
     }
+    expect(INVALID_CREDENTIALS).toBe(
+      'Invalid phone number or PIN. After 5 wrong PINs in a row the account is locked for 15 minutes.',
+    );
   });
 
   it('rejects a badly formatted PIN as BAD_USER_INPUT without counting it', async () => {
@@ -82,9 +89,12 @@ describe('login', () => {
     const fifth = await loginWith('0000');
     const rightPinWhileLocked = await loginWith(PIN);
 
-    expect(fifth.errors?.[0]?.message).toBe('Too many wrong PINs. Try again in 15 minutes.');
+    expect(fifth.errors?.[0]?.message).toBe(INVALID_CREDENTIALS);
     expect(errorCode(rightPinWhileLocked)).toBe('UNAUTHENTICATED');
-    expect(rightPinWhileLocked.errors?.[0]?.message).toMatch(/^Too many wrong PINs/);
+    const user = await UserModel.findOne({ phone: '+255712345678' });
+    const minutesLeft = ((user?.lockedUntil?.getTime() ?? 0) - Date.now()) / 60_000;
+    expect(minutesLeft).toBeGreaterThan(14);
+    expect(minutesLeft).toBeLessThanOrEqual(15);
   });
 
   it('never checks more than 5 PINs, even when guesses arrive in parallel', { timeout: 30_000 }, async () => {
@@ -92,12 +102,18 @@ describe('login', () => {
     guesses[15] = PIN; // the right PIN, hidden among parallel wrong guesses
 
     const results = await Promise.all(guesses.map((pin) => loginWith(pin)));
-
-    const checked = results.filter(
-      (result) => !result.errors || result.errors[0]?.message === 'Invalid phone number or PIN.',
-    );
-    expect(checked.length).toBeLessThanOrEqual(5);
     expect(results.filter((result) => !result.errors).length).toBeLessThanOrEqual(1);
+  });
+
+  it('counts at most 5 wrong PINs and locks once, even when 20 arrive in parallel', { timeout: 30_000 }, async () => {
+    const guesses = Array.from({ length: 20 }, (_, index) => String(1000 + index));
+
+    await Promise.all(guesses.map((pin) => loginWith(pin)));
+
+    const user = await UserModel.findOne({ phone: '+255712345678' }).orFail();
+    expect(user.failedPinAttempts).toBe(5);
+    expect(user.lockedUntil).not.toBeNull();
+    expect(await AuditLogModel.countDocuments({ action: 'USER_LOCKED', entityId: user._id })).toBe(1);
   });
 
   it('unlocks after 15 minutes and starts counting from zero again', async () => {
@@ -136,7 +152,7 @@ describe('login', () => {
     await deactivateUser(owner.user, cashier.user.id);
 
     const login = await loginWith('1111', '0687654321');
-    expect(login.errors?.[0]?.message).toBe('Invalid phone number or PIN.');
+    expect(login.errors?.[0]?.message).toBe(INVALID_CREDENTIALS);
     expect(errorCode(await execute(ME, { token: cashier.token }))).toBe('UNAUTHENTICATED');
   });
 });
