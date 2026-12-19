@@ -1,14 +1,14 @@
 /**
  * `yarn seed:demo`: fills a local database with a made-up week of shop life, to try every screen before going live.
  *
- * Adds a Manager, a Cashier and a Print operator (PIN 1234), four shirts in several colours, ten customers, and then
+ * Adds a Manager (PIN 123456), a Cashier and a Print operator (PIN 1234), four shirts in several colours, ten customers, and then
  * seven shop days: shifts opened and counted, plain shirts sold by every payment method, DTF print orders taken,
  * printed, checked, collected or cancelled, a misprint, a refund, a restock and a count correction. Today's shift is
  * left open. Everything goes through the same services as the app, so stock, takings and the activity log add up;
  * each step is then moved back to the day and hour it stands for.
  *
- * Refuses to run in production, on a database that is not on this computer (it adds staff with PIN 1234, which must
- * never reach the live shop), or twice on the same database.
+ * Refuses to run in production, on a database that is not on this computer (it adds staff with PINs anyone can guess,
+ * which must never reach the live shop), or twice on the same database.
  */
 import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
@@ -32,11 +32,11 @@ import { createUser } from '../modules/users/service.ts';
 import type { PaymentMethod } from '../shared/constants/payments.ts';
 import type { Size } from '../shared/constants/catalogue.ts';
 
-const DEMO_PIN = '1234';
+/** Managers need 6 digits; the others keep the short demo PIN. */
 const STAFF = [
-  { key: 'manager', name: 'Rehema Said', phone: '0754111001', role: 'MANAGER' },
-  { key: 'cashier', name: 'Baraka John', phone: '0754111002', role: 'CASHIER' },
-  { key: 'printer', name: 'Hamisi Juma', phone: '0754111003', role: 'PRINT_OPERATOR' },
+  { key: 'manager', name: 'Rehema Said', phone: '0754111001', role: 'MANAGER', pin: '123456' },
+  { key: 'cashier', name: 'Baraka John', phone: '0754111002', role: 'CASHIER', pin: '1234' },
+  { key: 'printer', name: 'Hamisi Juma', phone: '0754111003', role: 'PRINT_OPERATOR', pin: '1234' },
 ] as const;
 
 const CUSTOMERS = [
@@ -467,7 +467,7 @@ async function main(): Promise<void> {
     const staff = {} as Staff;
     for (const [index, person] of STAFF.entries()) {
       staff[person.key] = await at(shopTime(setupDay, 7, index * 5), () =>
-        createUser(owner, { name: person.name, phone: person.phone, role: person.role, pin: DEMO_PIN }),
+        createUser(owner, { name: person.name, phone: person.phone, role: person.role, pin: person.pin }),
       );
     }
     await at(shopTime(setupDay, 7, 20), () => updatePricingSettings(owner, { designFee: 5_000, rushFee: 10_000 }));
@@ -540,8 +540,8 @@ async function main(): Promise<void> {
 
     const openShifts = await ShiftModel.countDocuments({ status: 'OPEN', userId: staff.cashier._id });
     console.info(`[demo] Done: ${ordered.length} steps over 7 days.`);
-    console.info(`[demo] Log in with PIN ${DEMO_PIN}:`);
-    for (const person of STAFF) console.info(`[demo]   ${person.name} (${person.role}): ${person.phone}`);
+    console.info('[demo] Log in as:');
+    for (const person of STAFF) console.info(`[demo]   ${person.name} (${person.role}): ${person.phone}, PIN ${person.pin}`);
     console.info(`[demo] ${STAFF[1].name}'s shift is ${openShifts ? 'open for today' : 'closed'}.`);
   } finally {
     await disconnectDb();

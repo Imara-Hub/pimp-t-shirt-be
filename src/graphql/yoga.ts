@@ -2,6 +2,7 @@ import { globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createSchema, createYoga, type Plugin } from 'graphql-yoga';
 import { maskError } from '../lib/errors/errors.ts';
+import { sessionCookies } from '../lib/session/cookie.ts';
 import { auditResolvers } from '../modules/audit/resolvers.ts';
 import { authResolvers } from '../modules/auth/resolvers.ts';
 import { catalogueResolvers } from '../modules/catalogue/resolvers.ts';
@@ -58,6 +59,6 @@ export function createYogaServer(options: { isDev: boolean }) {
     // Yoga logs every request at info level by default; the shop only needs warnings and errors.
     logging: 'warn',
     maskedErrors: { maskError, isDev: options.isDev },
-    plugins: [limitDepth],
+    plugins: [limitDepth, sessionCookies],
   });
 }

@@ -1,6 +1,7 @@
 import { isValidObjectId } from 'mongoose';
 import type { YogaInitialContext } from 'graphql-yoga';
 import { verifyToken } from '../lib/jwt/jwt.ts';
+import { readSessionToken } from '../lib/session/cookie.ts';
 import { UserModel, type UserDoc } from '../modules/users/model.ts';
 import { createLoaders, type Loaders } from './loaders.ts';
 
@@ -20,11 +21,11 @@ export interface ServerContext {
 export type GraphQLContext = YogaInitialContext & ServerContext & AuthContext;
 
 /**
- * Reads `Authorization: Bearer <token>` and loads the user fresh from the DB, so a deactivated
- * account, a changed role or a new PIN (which ends older sessions) takes effect on the very next request.
+ * Reads the session cookie (the only place a login lives) and loads the user fresh from the DB, so a deactivated
+ * account, a changed role, a new PIN or a log out (which end older sessions) takes effect on the very next request.
  */
 export async function buildContext({ request }: YogaInitialContext): Promise<AuthContext> {
-  const token = request.headers.get('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1];
+  const token = readSessionToken(request);
   const owner = token ? verifyToken(token) : null;
   const user = owner && isValidObjectId(owner.id) ? await UserModel.findById(owner.id) : null;
   return {

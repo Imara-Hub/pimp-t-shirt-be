@@ -151,7 +151,7 @@ describe('audit entries for staff changes', () => {
 
     const entries = await entriesFor(user.id);
     expect(entries).toHaveLength(1);
-    expect(entries[0]).toMatchObject({ action: 'USER_LOCKED', actorName: 'SYSTEM', reason: '5 wrong PINs in a row' });
+    expect(entries[0]).toMatchObject({ action: 'USER_LOCKED', actorName: 'SYSTEM', reason: '5 wrong PINs in a row: locked for 15 minutes' });
   });
 
   it('never lets two Owners remove each other at the same moment', async () => {

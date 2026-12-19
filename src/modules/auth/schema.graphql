@@ -8,7 +8,7 @@ input SignUpOwnerInput {
   name: String!
   "Tanzanian mobile number, e.g. 0712345678."
   phone: String!
-  "4 or 6 digits."
+  "6 digits: the Owner can see and change everything."
   pin: String!
 }
 
@@ -17,9 +17,15 @@ type SetupStatus {
   needsSetup: Boolean!
 }
 
+input ChangeMyPinInput {
+  currentPin: String!
+  "4 or 6 digits; 6 for Owners and Managers."
+  newPin: String!
+}
+
+"The login itself is set as an HttpOnly cookie, never handed to the page."
 type AuthPayload {
-  "Send as `Authorization: Bearer <token>`. Valid for 12 hours."
-  token: String!
+  "When the login ends (12 hours after it starts)."
   expiresAt: DateTime!
   user: User!
 }
@@ -32,8 +38,12 @@ type Query {
 }
 
 type Mutation {
-  "Public. 5 wrong PINs lock the account for 15 minutes."
+  "Public. 5 wrong PINs in a row lock the account: 15 minutes, then 1 hour, then 24 hours."
   login(input: LoginInput!): AuthPayload!
+  "Ends every session of the logged-in user, on every device, and clears the login cookie. Safe to call when logged out."
+  logout: Boolean!
+  "The logged-in user's new PIN, given the current one. Ends their other sessions; this one carries on."
+  changeMyPin(input: ChangeMyPinInput!): AuthPayload!
   "Public, and works only once: creates the first Owner while the shop has no accounts, and logs them in."
   signUpOwner(input: SignUpOwnerInput!): AuthPayload!
 }

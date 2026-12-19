@@ -14,6 +14,8 @@ const TAKES_PAYMENT = ['CASHIER'] as const satisfies readonly Role[];
 /** Which roles may run each query and mutation. Every guarded resolver names its entry here. */
 export const PERMISSIONS = {
   me: ROLES,
+  /** Everyone may choose a new PIN for themselves, proving the current one. */
+  changeMyPin: ROLES,
   users: ['OWNER'],
   /** How much each person sold this month, shown on the Staff page. */
   staffSales: ['OWNER'],

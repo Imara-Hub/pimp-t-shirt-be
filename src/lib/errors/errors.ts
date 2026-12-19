@@ -9,6 +9,8 @@ export const ErrorCode = {
   INSUFFICIENT_STOCK: 'INSUFFICIENT_STOCK',
   /** Too many tries from one address in a short time, e.g. logging in. */
   RATE_LIMITED: 'RATE_LIMITED',
+  /** An Owner or Manager still on a 4-digit PIN must choose a 6-digit one before anything else. */
+  PIN_CHANGE_REQUIRED: 'PIN_CHANGE_REQUIRED',
   INTERNAL_SERVER_ERROR: 'INTERNAL_SERVER_ERROR',
 } as const;
 
@@ -22,6 +24,7 @@ const PUBLIC_CODES: ReadonlySet<unknown> = new Set<ErrorCode>([
   ErrorCode.NOT_FOUND,
   ErrorCode.INSUFFICIENT_STOCK,
   ErrorCode.RATE_LIMITED,
+  ErrorCode.PIN_CHANGE_REQUIRED,
 ]);
 
 /** The one way to create an API error: a GraphQLError carrying one of our codes. */

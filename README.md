@@ -36,6 +36,7 @@ Create a `.env` file at the repo root (it is gitignored, never commit it):
 | `PORT`        | no       | `4000`        |                                                              |
 | `MONGODB_URI` | yes      |               | Replica set, e.g. `mongodb://localhost:27017/pmt?replicaSet=rs0` |
 | `JWT_SECRET`  | yes      |               | At least 32 characters                                       |
+| `COOKIE_SECURE` | no | `true` in production | Send the login cookie over https only. Set `false` only for a server reached over plain http on the shop's network |
 | `CLOUDINARY_CLOUD_NAME` | no |         | With the two below, turns on "Upload design" on new print orders |
 | `CLOUDINARY_API_KEY`    | no |         | Digits, from the Cloudinary dashboard                        |
 | `CLOUDINARY_API_SECRET` | no |         | Stays on the server; only signatures go to the browser       |
@@ -46,11 +47,22 @@ While the shop has no accounts, `setupStatus` returns `needsSetup: true` and the
 `signUpOwner` mutation creates the first Owner and logs them in; it refuses once any account exists. The
 Owner then creates the other staff with `createUser`.
 
+## Logins
+
+- **The login lives only in a cookie** (`pmt_session`): HttpOnly, so the page's scripts never see it, and
+  SameSite=Strict, so other sites cannot send it. `login`, `signUpOwner` and `changeMyPin` set it; it lasts 12
+  hours. An `Authorization` header is ignored.
+- **`logout`** clears the cookie and ends every session of that user, on every device.
+- **PINs:** 4 or 6 digits, but Owners and Managers need 6. An Owner or Manager still on a 4-digit PIN (from before
+  this rule) can log in, but `me.mustChangePin` is true and everything else answers `PIN_CHANGE_REQUIRED` until
+  they choose a 6-digit PIN with `changeMyPin`. Making someone a Manager needs a 6-digit PIN for them first.
+
 ## Limits
 
 - **Logins:** an address that gets the phone number or PIN wrong 10 times in a minute waits out the minute; right
-  PINs are never counted, so staff logging in normally are never held up. On top of that, an account locks for 15
-  minutes after 5 wrong PINs in a row (the Owner can unlock it at once by setting a new PIN on the Staff page).
+  PINs are never counted, so staff logging in normally are never held up. On top of that, an account locks after 5 wrong PINs in a row,
+  for longer each time: 15 minutes, then 1 hour, then 24 hours, until a successful login (the Owner can unlock it at
+  once by setting a new PIN on the Staff page).
   The address is the connecting socket's unless `TRUST_PROXY=true` (see Deploying), so without it every device
   behind the Next.js app shares one address. The count lives in memory and resets on restart.
 - **Query depth:** operations nested more than 8 fields deep are refused; introspection is not counted.
@@ -66,7 +78,7 @@ Owner then creates the other staff with `createUser`.
 3. **Frontend (pimp-fr):** `API_URL` is read when the app is **built**, so build it with the backend's address,
    e.g. `API_URL=http://127.0.0.1:4000 yarn build`, then `yarn start`. The browser only talks to the Next.js app,
    which passes `/graphql` on to the backend, so the backend port need not be open to the outside.
-4. **HTTPS** in front of the Next.js app (e.g. Caddy or nginx), since PINs and tokens cross the network. Make that
+4. **HTTPS** in front of the Next.js app (e.g. Caddy or nginx), since PINs and the login cookie cross the network (the cookie is https-only in production, see `COOKIE_SECURE`). Make that
    proxy write the device's address into `X-Forwarded-For` (Caddy's `reverse_proxy` does by default; in nginx,
    `proxy_set_header X-Forwarded-For $remote_addr;`), and set `TRUST_PROXY=true` in the backend's `.env`. The login
    limit then holds back only the device getting PINs wrong, not the whole shop. Leave it unset without such a

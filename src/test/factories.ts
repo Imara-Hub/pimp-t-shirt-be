@@ -4,6 +4,7 @@ import { createProduct } from '../modules/catalogue/service.ts';
 import { receiveStock } from '../modules/stock/service.ts';
 import { createUser } from '../modules/users/service.ts';
 import type { Role } from '../shared/constants/roles.ts';
+import { needsSixDigits } from '../shared/schemas/pin.ts';
 
 export interface TestUser {
   user: UserDoc;
@@ -19,7 +20,7 @@ export async function createTestUser(
   overrides: { name?: string; phone?: string; pin?: string } = {},
 ): Promise<TestUser> {
   sequence += 1;
-  const pin = overrides.pin ?? '1234';
+  const pin = overrides.pin ?? (needsSixDigits(role) ? '123456' : '1234');
   const user = await createUser(null, {
     name: overrides.name ?? `${role} ${sequence}`,
     phone: overrides.phone ?? `07${String(sequence).padStart(8, '0')}`,

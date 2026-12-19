@@ -101,9 +101,9 @@ describe('staff management', () => {
   it('updates only the fields sent', async () => {
     const { user } = await createTestUser('CASHIER', { name: 'Old name' });
 
-    const result = await asOwner(UPDATE, { id: user.id, input: { name: 'New name', role: 'MANAGER' } });
+    const result = await asOwner(UPDATE, { id: user.id, input: { name: 'New name', role: 'PRINT_OPERATOR' } });
 
-    expect(result.data?.updateUser).toMatchObject({ name: 'New name', role: 'MANAGER', phone: user.phone });
+    expect(result.data?.updateUser).toMatchObject({ name: 'New name', role: 'PRINT_OPERATOR', phone: user.phone });
   });
 
   it('rejects an update with nothing to change', async () => {
@@ -204,18 +204,38 @@ describe('PIN rule for new and changed PINs', () => {
   it.each(['12345', '123', '1234567'])('refuses %s: a PIN must be 4 or 6 digits', async (pin) => {
     await expect(createTestUser('CASHIER', { pin })).rejects.toThrow('pin: must be 4 or 6 digits');
   });
+
+  it.each(['OWNER', 'MANAGER'] as const)('gives a new %s a 6-digit PIN only', async (role) => {
+    await expect(createTestUser(role, { pin: '1234' })).rejects.toThrow('pin: Owners and Managers need a 6-digit PIN');
+    expect((await createTestUser(role, { pin: '123456' })).user.pinLength).toBe(6);
+  });
+
+  it('makes someone a Manager only with a 6-digit PIN, and never resets a Manager to 4 digits', async () => {
+    const owner = await createTestUser('OWNER');
+    const { user } = await createTestUser('CASHIER', { pin: '1234' });
+
+    const promoted = await execute(UPDATE, { token: owner.token, variables: { id: user.id, input: { role: 'MANAGER' } } });
+    expect(promoted.errors?.[0]?.extensions?.issues).toEqual([
+      { path: 'role', message: `Owners and Managers need a 6-digit PIN: give ${user.name} a new 6-digit PIN first.` },
+    ]);
+    const withPin = await execute(UPDATE, { token: owner.token, variables: { id: user.id, input: { role: 'MANAGER', pin: '135790' } } });
+    expect(withPin.errors).toBeUndefined();
+
+    const shortPin = await execute(UPDATE, { token: owner.token, variables: { id: user.id, input: { pin: '1357' } } });
+    expect(shortPin.errors?.[0]?.extensions?.issues).toEqual([{ path: 'pin', message: 'Owners and Managers need a 6-digit PIN' }]);
+  });
 });
 
 describe('resetOwnerPin (yarn reset-pin)', () => {
   it('gives the Owner a new 6-digit PIN that works, unlocks them, ends old sessions and audits it', async () => {
-    const owner = await createTestUser('OWNER', { phone: '0754000000', pin: '1234' });
+    const owner = await createTestUser('OWNER', { phone: '0754000000', pin: '654321' });
     await UserModel.updateOne({ _id: owner.user._id }, { failedPinAttempts: 5, lockedUntil: new Date(Date.now() + 60_000) });
 
     const { name, pin } = await resetOwnerPin('0754 000 000');
 
     expect(name).toBe(owner.user.name);
     expect(pin).toMatch(/^\d{6}$/);
-    await expect(login({ phone: '0754000000', pin: '1234' })).rejects.toThrow();
+    await expect(login({ phone: '0754000000', pin: '654321' })).rejects.toThrow();
     expect((await login({ phone: '0754000000', pin })).user.id).toBe(owner.user.id);
     expect(errorCode(await execute('{ me { id } }', { token: owner.token }))).toBe('UNAUTHENTICATED');
     expect(await AuditLogModel.findOne({ action: 'USER_UPDATED', entityId: owner.user._id }).lean()).toMatchObject({

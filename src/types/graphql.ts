@@ -121,17 +121,23 @@ export type AuditLogPage = {
   total: Scalars['Int']['output'];
 };
 
+/** The login itself is set as an HttpOnly cookie, never handed to the page. */
 export type AuthPayload = {
   __typename?: 'AuthPayload';
+  /** When the login ends (12 hours after it starts). */
   expiresAt: Scalars['DateTime']['output'];
-  /** Send as `Authorization: Bearer <token>`. Valid for 12 hours. */
-  token: Scalars['String']['output'];
   user: User;
 };
 
 export type CancelPrintOrderInput = {
   /** Why, 3 to 200 characters. */
   reason: Scalars['String']['input'];
+};
+
+export type ChangeMyPinInput = {
+  currentPin: Scalars['String']['input'];
+  /** 4 or 6 digits; 6 for Owners and Managers. */
+  newPin: Scalars['String']['input'];
 };
 
 export type CloseShiftInput = {
@@ -197,7 +203,7 @@ export type CreateUserInput = {
   name: Scalars['String']['input'];
   /** Tanzanian mobile number, e.g. 0712345678. */
   phone: Scalars['String']['input'];
-  /** 4 or 6 digits. */
+  /** 4 or 6 digits; 6 for Owners and Managers. */
   pin: Scalars['String']['input'];
   role: Role;
 };
@@ -295,6 +301,8 @@ export type Mutation = {
   adjustStock: Variant;
   /** Owner and Manager, while the job is still WAITING. Frees the shirts and pays everything back out of the drawer of the cashier who took the last payment, if their shift for today is open. */
   cancelPrintOrder: PrintOrder;
+  /** The logged-in user's new PIN, given the current one. Ends their other sessions; this one carries on. */
+  changeMyPin: AuthPayload;
   /** Owner and Manager: ends a shift with the cash counted in the drawer. */
   closeShift: Shift;
   /** Hands a READY order over. Whatever is left to pay must be paid here or before; the shirts leave the shelf as sold. */
@@ -313,8 +321,10 @@ export type Mutation = {
   deactivateUser: User;
   /** While printing or in the quality check. INSUFFICIENT_STOCK when there is no spare shirt to replace them. */
   logSpoilage: PrintJob;
-  /** Public. 5 wrong PINs lock the account for 15 minutes. */
+  /** Public. 5 wrong PINs in a row lock the account: 15 minutes, then 1 hour, then 24 hours. */
   login: AuthPayload;
+  /** Ends every session of the logged-in user, on every device, and clears the login cookie. Safe to call when logged out. */
+  logout: Scalars['Boolean']['output'];
   movePrintJob: PrintJob;
   /** Owner or Manager. Creates the size and colour on its first delivery. Returns the received variants, S to XXXL. */
   receiveStock: Array<Variant>;
@@ -351,6 +361,11 @@ export type MutationAdjustStockArgs = {
 export type MutationCancelPrintOrderArgs = {
   id: Scalars['ID']['input'];
   input: CancelPrintOrderInput;
+};
+
+
+export type MutationChangeMyPinArgs = {
+  input: ChangeMyPinInput;
 };
 
 
@@ -1125,7 +1140,7 @@ export type SignUpOwnerInput = {
   name: Scalars['String']['input'];
   /** Tanzanian mobile number, e.g. 0712345678. */
   phone: Scalars['String']['input'];
-  /** 4 or 6 digits. */
+  /** 6 digits: the Owner can see and change everything. */
   pin: Scalars['String']['input'];
 };
 
@@ -1260,7 +1275,7 @@ export type UpdateProductInput = {
   price?: InputMaybe<Scalars['Money']['input']>;
 };
 
-/** Only the fields you send are changed. Setting a new PIN also unlocks the account and logs the user out of every device. */
+/** Only the fields you send are changed. Setting a new PIN also unlocks the account and logs the user out of every device. Owners and Managers need a 6-digit PIN, so making someone one needs a 6-digit PIN first. */
 export type UpdateUserInput = {
   active?: InputMaybe<Scalars['Boolean']['input']>;
   name?: InputMaybe<Scalars['String']['input']>;
@@ -1275,6 +1290,8 @@ export type User = {
   active: Scalars['Boolean']['output'];
   createdAt: Scalars['DateTime']['output'];
   id: Scalars['ID']['output'];
+  /** True for an Owner or Manager still on a 4-digit PIN: they must choose a 6-digit one (changeMyPin) before anything else. */
+  mustChangePin: Scalars['Boolean']['output'];
   name: Scalars['String']['output'];
   /** Normalised to +255XXXXXXXXX. */
   phone: Scalars['String']['output'];
@@ -1388,6 +1405,7 @@ export type ResolversTypes = {
   AuthPayload: ResolverTypeWrapper<Omit<AuthPayload, 'user'> & { user: ResolversTypes['User'] }>;
   Boolean: ResolverTypeWrapper<Scalars['Boolean']['output']>;
   CancelPrintOrderInput: CancelPrintOrderInput;
+  ChangeMyPinInput: ChangeMyPinInput;
   CloseShiftInput: CloseShiftInput;
   CollectPrintOrderInput: CollectPrintOrderInput;
   CreateCustomerInput: CreateCustomerInput;
@@ -1494,6 +1512,7 @@ export type ResolversParentTypes = {
   AuthPayload: Omit<AuthPayload, 'user'> & { user: ResolversParentTypes['User'] };
   Boolean: Scalars['Boolean']['output'];
   CancelPrintOrderInput: CancelPrintOrderInput;
+  ChangeMyPinInput: ChangeMyPinInput;
   CloseShiftInput: CloseShiftInput;
   CollectPrintOrderInput: CollectPrintOrderInput;
   CreateCustomerInput: CreateCustomerInput;
@@ -1600,7 +1619,6 @@ export type AuditLogPageResolvers<ContextType = GraphQLContext, ParentType exten
 
 export type AuthPayloadResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['AuthPayload'] = ResolversParentTypes['AuthPayload']> = {
   expiresAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
-  token?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   user?: Resolver<ResolversTypes['User'], ParentType, ContextType>;
 };
 
@@ -1660,6 +1678,7 @@ export type MutationResolvers<ContextType = GraphQLContext, ParentType extends R
   addPrintOrderPayment?: Resolver<ResolversTypes['PrintOrder'], ParentType, ContextType, RequireFields<MutationAddPrintOrderPaymentArgs, 'id' | 'input'>>;
   adjustStock?: Resolver<ResolversTypes['Variant'], ParentType, ContextType, RequireFields<MutationAdjustStockArgs, 'input'>>;
   cancelPrintOrder?: Resolver<ResolversTypes['PrintOrder'], ParentType, ContextType, RequireFields<MutationCancelPrintOrderArgs, 'id' | 'input'>>;
+  changeMyPin?: Resolver<ResolversTypes['AuthPayload'], ParentType, ContextType, RequireFields<MutationChangeMyPinArgs, 'input'>>;
   closeShift?: Resolver<ResolversTypes['Shift'], ParentType, ContextType, RequireFields<MutationCloseShiftArgs, 'id' | 'input'>>;
   collectPrintOrder?: Resolver<ResolversTypes['PrintOrder'], ParentType, ContextType, RequireFields<MutationCollectPrintOrderArgs, 'id'>>;
   createCustomer?: Resolver<ResolversTypes['Customer'], ParentType, ContextType, RequireFields<MutationCreateCustomerArgs, 'input'>>;
@@ -1670,6 +1689,7 @@ export type MutationResolvers<ContextType = GraphQLContext, ParentType extends R
   deactivateUser?: Resolver<ResolversTypes['User'], ParentType, ContextType, RequireFields<MutationDeactivateUserArgs, 'id'>>;
   logSpoilage?: Resolver<ResolversTypes['PrintJob'], ParentType, ContextType, RequireFields<MutationLogSpoilageArgs, 'id' | 'input'>>;
   login?: Resolver<ResolversTypes['AuthPayload'], ParentType, ContextType, RequireFields<MutationLoginArgs, 'input'>>;
+  logout?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   movePrintJob?: Resolver<ResolversTypes['PrintJob'], ParentType, ContextType, RequireFields<MutationMovePrintJobArgs, 'id' | 'input'>>;
   receiveStock?: Resolver<Array<ResolversTypes['Variant']>, ParentType, ContextType, RequireFields<MutationReceiveStockArgs, 'input'>>;
   refundSale?: Resolver<ResolversTypes['Sale'], ParentType, ContextType, RequireFields<MutationRefundSaleArgs, 'id' | 'input'>>;
@@ -2026,6 +2046,7 @@ export type UserResolvers<ContextType = GraphQLContext, ParentType extends Resol
   active?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   createdAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
   id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
+  mustChangePin?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   phone?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   role?: Resolver<ResolversTypes['Role'], ParentType, ContextType>;
