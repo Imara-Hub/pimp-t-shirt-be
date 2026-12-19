@@ -17,6 +17,8 @@ interface UserRecord {
   lockCount: number;
   /** Goes up when the PIN changes, the account is deactivated or the user logs out, ending every older token. */
   sessionVersion: number;
+  /** An Owner's way back in after forgetting the PIN (hashed; the code itself is shown once). Null for everyone else. */
+  recoveryCodeHash: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -34,6 +36,7 @@ const userSchema = new Schema<UserRecord>(
     lockedUntil: { type: Date, default: null },
     lockCount: { type: Number, required: true, default: 0 },
     sessionVersion: { type: Number, required: true, default: 0 },
+    recoveryCodeHash: { type: String, default: null },
   },
   { timestamps: true },
 );

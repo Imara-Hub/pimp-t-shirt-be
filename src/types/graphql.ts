@@ -126,6 +126,8 @@ export type AuthPayload = {
   __typename?: 'AuthPayload';
   /** When the login ends (12 hours after it starts). */
   expiresAt: Scalars['DateTime']['output'];
+  /** Only from signUpOwner and recoverOwnerPin: the Owner's new recovery code. Shown once; only a hash is kept. */
+  recoveryCode?: Maybe<Scalars['String']['output']>;
   user: User;
 };
 
@@ -326,11 +328,15 @@ export type Mutation = {
   /** Ends every session of the logged-in user, on every device, and clears the login cookie. Safe to call when logged out. */
   logout: Scalars['Boolean']['output'];
   movePrintJob: PrintJob;
+  /** Owner. A new recovery code, given the PIN; the old code stops working. */
+  newRecoveryCode: Scalars['String']['output'];
   /** Owner or Manager. Creates the size and colour on its first delivery. Returns the received variants, S to XXXL. */
   receiveStock: Array<Variant>;
+  /** Public. An Owner who forgot their PIN sets a new one with their recovery code, even while locked, and is logged in. The code is used up: a new one comes back. Every other session ends. */
+  recoverOwnerPin: AuthPayload;
   /** Owner and Manager. Whole sale: stock goes back and the money is paid by the same methods out of the drawer of the cashier who sold it, if their shift for today is open. */
   refundSale: Sale;
-  /** Public, and works only once: creates the first Owner while the shop has no accounts, and logs them in. */
+  /** Public, and works only once: creates the first Owner while the shop has no accounts, and logs them in, with a recovery code. */
   signUpOwner: AuthPayload;
   /** Signs one design upload. BAD_USER_INPUT when uploads are not set up. */
   signUpload: SignedUpload;
@@ -428,8 +434,18 @@ export type MutationMovePrintJobArgs = {
 };
 
 
+export type MutationNewRecoveryCodeArgs = {
+  pin: Scalars['String']['input'];
+};
+
+
 export type MutationReceiveStockArgs = {
   input: ReceiveStockInput;
+};
+
+
+export type MutationRecoverOwnerPinArgs = {
+  input: RecoverOwnerPinInput;
 };
 
 
@@ -932,6 +948,15 @@ export type ReceiveStockInput = {
   quantities: Array<SizeQuantityInput>;
 };
 
+export type RecoverOwnerPinInput = {
+  /** 6 digits. */
+  newPin: Scalars['String']['input'];
+  /** Tanzanian mobile number, e.g. 0712345678. */
+  phone: Scalars['String']['input'];
+  /** As written down, e.g. 7K3M-Q9TD-2XHC-WP4R; case, spaces and dashes do not matter. */
+  recoveryCode: Scalars['String']['input'];
+};
+
 export type RefundSaleInput = {
   /** Why, 3 to 200 characters. */
   reason: Scalars['String']['input'];
@@ -1289,6 +1314,8 @@ export type User = {
   __typename?: 'User';
   active: Scalars['Boolean']['output'];
   createdAt: Scalars['DateTime']['output'];
+  /** True once an Owner has a recovery code to get back in with if they forget their PIN. */
+  hasRecoveryCode: Scalars['Boolean']['output'];
   id: Scalars['ID']['output'];
   /** True for an Owner or Manager still on a 4-digit PIN: they must choose a 6-digit one (changeMyPin) before anything else. */
   mustChangePin: Scalars['Boolean']['output'];
@@ -1460,6 +1487,7 @@ export type ResolversTypes = {
   ProductType: ProductType;
   Query: ResolverTypeWrapper<Record<PropertyKey, never>>;
   ReceiveStockInput: ReceiveStockInput;
+  RecoverOwnerPinInput: RecoverOwnerPinInput;
   RefundSaleInput: RefundSaleInput;
   Report: ResolverTypeWrapper<ReportData>;
   ReportDay: ResolverTypeWrapper<ReportDay>;
@@ -1559,6 +1587,7 @@ export type ResolversParentTypes = {
   ProductSold: ProductSold;
   Query: Record<PropertyKey, never>;
   ReceiveStockInput: ReceiveStockInput;
+  RecoverOwnerPinInput: RecoverOwnerPinInput;
   RefundSaleInput: RefundSaleInput;
   Report: ReportData;
   ReportDay: ReportDay;
@@ -1619,6 +1648,7 @@ export type AuditLogPageResolvers<ContextType = GraphQLContext, ParentType exten
 
 export type AuthPayloadResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['AuthPayload'] = ResolversParentTypes['AuthPayload']> = {
   expiresAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
+  recoveryCode?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   user?: Resolver<ResolversTypes['User'], ParentType, ContextType>;
 };
 
@@ -1691,7 +1721,9 @@ export type MutationResolvers<ContextType = GraphQLContext, ParentType extends R
   login?: Resolver<ResolversTypes['AuthPayload'], ParentType, ContextType, RequireFields<MutationLoginArgs, 'input'>>;
   logout?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   movePrintJob?: Resolver<ResolversTypes['PrintJob'], ParentType, ContextType, RequireFields<MutationMovePrintJobArgs, 'id' | 'input'>>;
+  newRecoveryCode?: Resolver<ResolversTypes['String'], ParentType, ContextType, RequireFields<MutationNewRecoveryCodeArgs, 'pin'>>;
   receiveStock?: Resolver<Array<ResolversTypes['Variant']>, ParentType, ContextType, RequireFields<MutationReceiveStockArgs, 'input'>>;
+  recoverOwnerPin?: Resolver<ResolversTypes['AuthPayload'], ParentType, ContextType, RequireFields<MutationRecoverOwnerPinArgs, 'input'>>;
   refundSale?: Resolver<ResolversTypes['Sale'], ParentType, ContextType, RequireFields<MutationRefundSaleArgs, 'id' | 'input'>>;
   signUpOwner?: Resolver<ResolversTypes['AuthPayload'], ParentType, ContextType, RequireFields<MutationSignUpOwnerArgs, 'input'>>;
   signUpload?: Resolver<ResolversTypes['SignedUpload'], ParentType, ContextType>;
@@ -2045,6 +2077,7 @@ export type UnpaidBalancesResolvers<ContextType = GraphQLContext, ParentType ext
 export type UserResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['User'] = ResolversParentTypes['User']> = {
   active?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   createdAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
+  hasRecoveryCode?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
   mustChangePin?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;

@@ -16,6 +16,8 @@ export const PERMISSIONS = {
   me: ROLES,
   /** Everyone may choose a new PIN for themselves, proving the current one. */
   changeMyPin: ROLES,
+  /** An Owner makes a new recovery code (the old one stops working), proving their PIN. */
+  newRecoveryCode: ['OWNER'],
   users: ['OWNER'],
   /** How much each person sold this month, shown on the Staff page. */
   staffSales: ['OWNER'],

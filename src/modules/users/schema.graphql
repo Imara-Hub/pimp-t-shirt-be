@@ -15,6 +15,8 @@ type User {
   active: Boolean!
   "True for an Owner or Manager still on a 4-digit PIN: they must choose a 6-digit one (changeMyPin) before anything else."
   mustChangePin: Boolean!
+  "True once an Owner has a recovery code to get back in with if they forget their PIN."
+  hasRecoveryCode: Boolean!
   "Completed till sales since the 1st of this month, shop time. Owner only; null for others."
   salesThisMonth: StaffSales
   createdAt: DateTime!

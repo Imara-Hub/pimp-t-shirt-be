@@ -1,4 +1,5 @@
 import { GraphQLError, type GraphQLErrorOptions } from 'graphql';
+import { reportError } from '../alerts/alerts.ts';
 
 export const ErrorCode = {
   BAD_USER_INPUT: 'BAD_USER_INPUT',
@@ -67,7 +68,7 @@ export function maskError(error: unknown, message: string, isDev = false): Error
     return appError(ErrorCode.BAD_USER_INPUT, located.message, { nodes: located.nodes ?? null });
   }
 
-  console.error(original);
+  void reportError(original);
   return appError(
     ErrorCode.INTERNAL_SERVER_ERROR,
     isDev && original instanceof Error ? original.message : message,

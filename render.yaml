@@ -1,0 +1,57 @@
+# Render Blueprint: the API and its nightly backup. In Render: New → Blueprint → this repo.
+# Values marked `sync: false` are asked for when the Blueprint is first applied; they are never kept in git.
+services:
+  - type: web
+    name: pimp-be
+    runtime: node
+    # Free web services sleep when idle (the first sale after a quiet spell would wait ~1 minute): use a paid plan.
+    plan: starter
+    # The Render region closest to Tanzania. Put the MongoDB Atlas cluster and the Vercel functions nearby too.
+    region: frankfurt
+    branch: main
+    # Node 26 (from .nvmrc) no longer ships corepack, which runs the Yarn version in package.json.
+    buildCommand: npx --yes corepack yarn install --immutable
+    startCommand: node src/server.ts
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Vercel's proxy, then Render's: see TRUST_PROXY in the README.
+      - key: TRUST_PROXY
+        value: '2'
+      - key: JWT_SECRET
+        generateValue: true
+      - key: MONGODB_URI
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+
+  - type: cron
+    name: pimp-be-backup
+    runtime: node
+    region: frankfurt
+    branch: main
+    # 21:00 UTC is midnight in Tanzania.
+    schedule: '0 21 * * *'
+    buildCommand: npx --yes corepack yarn install --immutable
+    startCommand: node src/scripts/backup.ts
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MONGODB_URI
+        fromService: { type: web, name: pimp-be, envVarKey: MONGODB_URI }
+      # Not used by the backup, but every script checks the whole environment.
+      - key: JWT_SECRET
+        fromService: { type: web, name: pimp-be, envVarKey: JWT_SECRET }
+      - key: TELEGRAM_BOT_TOKEN
+        fromService: { type: web, name: pimp-be, envVarKey: TELEGRAM_BOT_TOKEN }
+      - key: TELEGRAM_CHAT_ID
+        fromService: { type: web, name: pimp-be, envVarKey: TELEGRAM_CHAT_ID }

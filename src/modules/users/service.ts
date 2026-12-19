@@ -43,6 +43,7 @@ interface NewUser {
   role: Role;
   pinHash: string;
   pinLength: number;
+  recoveryCodeHash?: string;
 }
 
 export function listUsers(): Promise<UserDoc[]> {

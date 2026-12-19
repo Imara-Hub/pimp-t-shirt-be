@@ -12,6 +12,7 @@ export const usersResolvers: Resolvers = {
   },
   User: {
     mustChangePin: (user) => mustChangePin(user),
+    hasRecoveryCode: (user) => user.recoveryCodeHash != null,
     salesThisMonth: (user, _args, ctx) =>
       hasPermission(ctx, 'staffSales') ? ctx.loaders.salesThisMonth.load(user._id.toString()) : null,
   },

@@ -28,6 +28,13 @@ describe('Express app', () => {
     expect(await response.json()).toEqual({ data: { health: { status: 'ok' } } });
   });
 
+  it('answers the health check at /health while the database is up, and 503 while it is not', async () => {
+    const response = await fetch(url.replace('/graphql', '/health'), { signal: AbortSignal.timeout(5000) });
+    // This file has no database.
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ status: 'db down' });
+  });
+
   it('does not serve GraphiQL in production', async () => {
     const response = await fetch(url, {
       headers: { accept: 'text/html' },
