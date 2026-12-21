@@ -31,7 +31,7 @@ Run `yarn codegen` after changing any `schema.graphql`.
 
 ## Environment (`.env`)
 
-Create a `.env` file at the repo root (it is gitignored, never commit it):
+Copy `.env.example` to `.env` at the repo root and fill it in (`.env` is gitignored, never commit it):
 
 | Variable      | Required | Default       | Notes                                                        |
 | ------------- | -------- | ------------- | ------------------------------------------------------------ |
