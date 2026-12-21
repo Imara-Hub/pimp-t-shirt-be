@@ -51,8 +51,21 @@ Create a `.env` file at the repo root (it is gitignored, never commit it):
 
 While the shop has no accounts, `setupStatus` returns `needsSetup: true` and the app shows sign-up. The
 `signUpOwner` mutation creates the first Owner and logs them in; it refuses once any account exists. The
-Owner then adds the other staff with `createUser`: a name, a role and a PIN the Owner chooses. A phone number is
-needed for Owners only (their recovery code goes with it); no two active accounts may share a name.
+Owner then adds the other staff, either way:
+
+- **Directly** with `createUser`: a name, a role and a PIN the Owner chooses.
+- **By link** with `inviteStaff`, so the person chooses their own PIN (see below).
+
+A phone number is needed for Owners only (their recovery code goes with it); no two active accounts may share a name.
+
+## Staff join through links
+
+`inviteStaff` (a name and a role) makes a one-time link, `/join/<token>`, that the Owner sends, e.g. on WhatsApp;
+the person opens it, chooses their PIN (a phone number is optional, except for an Owner), and is logged in
+(`acceptInvite`). `pinResetLink` does the same for a staff member who forgot their PIN: they choose a new one, the
+account unlocks and their other sessions end. A link works once, for 48 hours; only a hash of it is kept, `invites`
+lists those still waiting and `cancelInvite` stops one. Wrong links count towards the login limit. Making and
+cancelling links, joining and resetting are all in the audit log.
 
 ## Logins
 
@@ -71,7 +84,7 @@ needed for Owners only (their recovery code goes with it); no two active account
 - **Logins:** an address that gets the PIN wrong 10 times in a minute waits out the minute; right
   PINs are never counted, so staff logging in normally are never held up. On top of that, an account locks after 5 wrong PINs in a row,
   for longer each time: 15 minutes, then 1 hour, then 24 hours, until a successful login (the Owner can unlock it at
-  once by setting a new PIN on the Staff page).
+  once on the Staff page, by setting a new PIN or sending a PIN-reset link).
   The address is the connecting socket's unless `TRUST_PROXY` is set, so without it every device behind the
   Next.js app shares one address. `TRUST_PROXY=true` trusts one proxy on the same machine (Caddy, nginx);
   a number trusts that many proxies in front, each of which adds the address it saw to `X-Forwarded-For`
@@ -137,7 +150,7 @@ At sign-up the Owner gets a **recovery code** (e.g. `7K3M-Q9TD-2XHC-WP4R`) to wr
 till. "Forgot PIN?" on the login page takes the phone number, that code and a new 6-digit PIN, even while the
 account is locked, and logs the Owner in. The code is then used up and a new one is shown. An Owner can make a new
 code from the account menu at any time (the old one stops working); Owners without one are reminded in the app.
-Staff who forget their PIN ask the Owner, who sets a new one on the Staff page.
+Staff who forget their PIN ask the Owner for a PIN-reset link (Staff page).
 
 An Owner with no recovery code can still be reset on the server, as a last resort:
 

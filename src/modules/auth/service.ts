@@ -30,7 +30,7 @@ const DUMMY_PIN_HASH = hashPin('000000');
 
 const loginSchema = z.object({ userId: z.string().min(1).max(100), pin: pinSchema });
 
-interface LoginResult extends SignedToken {
+export interface LoginResult extends SignedToken {
   user: UserDoc;
   /** Only when a new recovery code was made: shown to the Owner once. */
   recoveryCode?: string;
@@ -80,7 +80,7 @@ export const FAILED_LOGINS_PER_MINUTE = 10;
 const failedLogins = new RateLimiter('failed-logins', FAILED_LOGINS_PER_MINUTE, 60_000);
 
 /** Runs `attempt` for `clientAddress` unless that address has had too many failures this minute; a failure counts. */
-async function limitFailures<T>(clientAddress: string, attempt: () => Promise<T>): Promise<T> {
+export async function limitFailures<T>(clientAddress: string, attempt: () => Promise<T>): Promise<T> {
   if (await failedLogins.isBlocked(clientAddress)) {
     throw appError(ErrorCode.RATE_LIMITED, 'Too many attempts, try again in a minute.');
   }

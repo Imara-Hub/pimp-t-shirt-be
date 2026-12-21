@@ -4,6 +4,8 @@ export const AUDIT_ACTIONS = [
   'USER_UPDATED',
   'USER_DEACTIVATED',
   'USER_LOCKED',
+  'LINK_CREATED',
+  'LINK_CANCELLED',
   'PRODUCT_CREATED',
   'PRODUCT_UPDATED',
   'PRINT_PRICE_SET',
@@ -18,7 +20,7 @@ export const AUDIT_ACTIONS = [
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
-export const AUDIT_ENTITY_TYPES = ['USER', 'PRODUCT', 'PRINT_PRICE', 'PRICING', 'VARIANT', 'SALE', 'PRINT_ORDER'] as const;
+export const AUDIT_ENTITY_TYPES = ['USER', 'INVITE','PRODUCT', 'PRINT_PRICE', 'PRICING', 'VARIANT', 'SALE', 'PRINT_ORDER'] as const;
 
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 

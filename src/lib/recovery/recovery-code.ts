@@ -1,4 +1,5 @@
-import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
+import { randomInt, timingSafeEqual } from 'node:crypto';
+import { sha256Hex } from '../secret/secret.ts';
 
 /** Crockford's base 32: no I, L, O or U, so a code copied by hand is hard to get wrong. */
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -17,12 +18,9 @@ function normalise(code: string): string {
   return code.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
 }
 
-/**
- * What is stored instead of the code. A fast hash is enough: unlike a PIN, the code is random and far too long to
- * guess, so there is nothing to slow down.
- */
+/** What is stored instead of the code. */
 export function hashRecoveryCode(code: string): string {
-  return createHash('sha256').update(normalise(code)).digest('hex');
+  return sha256Hex(normalise(code));
 }
 
 export function recoveryCodeMatches(typed: string, storedHash: string): boolean {

@@ -57,32 +57,33 @@ export function listUsers(): Promise<UserDoc[]> {
   return UserModel.find().sort({ active: -1, name: 1 }).collation({ locale: 'en', strength: 2 }).exec();
 }
 
-/** Creates a staff account. `actor` null records the new user as creating their own account. */
+/**
+ * The Owner adds someone with a PIN they choose (the other way is an invite link, where the person picks their own).
+ * `actor` null records the new user as creating their own account.
+ */
 export async function createUser(actor: UserDoc | null, input: unknown): Promise<UserDoc> {
   const { pin, phone, ...data } = parseInput(createUserSchema, input);
   const pinHash = await hashPin(pin);
-  return writeUser(async (session) => {
-    await requireNameFree(data.name, null, session);
-    return insertUser({ ...data, phone: phone ?? null, pinHash, pinLength: pin.length }, actor, session);
-  });
+  return writeUser((session) => insertUser({ ...data, phone: phone ?? null, pinHash, pinLength: pin.length }, actor, session));
 }
 
 /**
  * Staff log in by tapping their name, so no two active accounts may share one (case ignored). `exceptId` is the
  * account being changed.
  */
-async function requireNameFree(name: string, exceptId: string | null, session: ClientSession): Promise<void> {
+export async function requireNameFree(name: string, exceptId: string | null, session?: ClientSession): Promise<void> {
   const taken = await UserModel.exists({ name, active: true, ...(exceptId ? { _id: { $ne: exceptId } } : {}) })
     .collation({ locale: 'en', strength: 2 })
-    .session(session);
+    .session(session ?? null);
   if (taken) throw fieldError('name', `${name} is already on the team: add something to tell them apart, like a surname.`);
 }
 
 /**
- * Saves a new user and its USER_CREATED audit entry in the caller's transaction. With `actor` null,
- * the new user is recorded as the actor (they created their own account).
+ * Saves a new user and its USER_CREATED audit entry in the caller's transaction, once no active account has the
+ * name. With `actor` null, the new user is recorded as the actor (they created their own account).
  */
 export async function insertUser(data: NewUser, actor: UserDoc | null, session: ClientSession): Promise<UserDoc> {
+  await requireNameFree(data.name, null, session);
   const [user] = await UserModel.create([data], { session });
   if (!user) throw new Error('User was not created.');
   await recordAudit(
@@ -197,7 +198,7 @@ async function claimOtherActiveOwner(user: UserDoc, session: ClientSession): Pro
  * Runs a user write and its audit entry in one transaction, and turns the unique-index violation
  * on phone into a clear BAD_USER_INPUT.
  */
-async function writeUser(write: (session: ClientSession) => Promise<UserDoc>): Promise<UserDoc> {
+export async function writeUser(write: (session: ClientSession) => Promise<UserDoc>): Promise<UserDoc> {
   try {
     return await mongoose.connection.transaction(write);
   } catch (error) {
