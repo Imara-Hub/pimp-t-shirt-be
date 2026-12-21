@@ -19,13 +19,6 @@ const envSchema = z.object({
   CLOUDINARY_CLOUD_NAME: z.string().regex(/^[\w-]+$/, 'letters, digits, - and _ only').optional(),
   CLOUDINARY_API_KEY: z.string().regex(/^\d+$/, 'digits only').optional(),
   CLOUDINARY_API_SECRET: z.string().min(10, 'looks too short').optional(),
-  // Alerts (server errors, restarts, the database going away) and the nightly backup go to this Telegram chat. Leave
-  // both out to turn them off. The token comes from @BotFather; the chat id is the Owner's chat with the bot.
-  TELEGRAM_BOT_TOKEN: z.string().regex(/^\d+:[\w-]{30,}$/, 'looks like 123456789:AA… from @BotFather').optional(),
-  TELEGRAM_CHAT_ID: z.string().regex(/^-?\d+$/, 'digits only (a group id starts with -)').optional(),
-}).refine((values) => Boolean(values.TELEGRAM_BOT_TOKEN) === Boolean(values.TELEGRAM_CHAT_ID), {
-  path: ['TELEGRAM_CHAT_ID'],
-  message: 'set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID together, or neither',
 });
 
 type Env = z.infer<typeof envSchema>;

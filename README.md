@@ -23,7 +23,7 @@ yarn dev               # http://localhost:4000/graphql (GraphiQL outside product
 | `yarn codegen`   | Regenerate `src/types/graphql.ts` from the schemas             |
 | `yarn typecheck` | Strict TypeScript check                                        |
 | `yarn test`      | Vitest, against an in-memory MongoDB replica set               |
-| `yarn backup`    | Send the whole database to the Telegram chat (`--out <folder>` saves it instead) |
+| `yarn backup`    | Save the whole database as one file in this folder (`--out <folder>` saves it there) |
 | `yarn restore <file>` | Show what a backup holds; with `--yes`, put the database back as it was |
 | `yarn reset-pin <phone>` | Last resort for an Owner with no recovery code: prints a new PIN |
 
@@ -41,8 +41,6 @@ Copy `.env.example` to `.env` at the repo root and fill it in (`.env` is gitigno
 | `JWT_SECRET`  | yes      |               | At least 32 characters                                       |
 | `COOKIE_SECURE` | no | `true` in production | Send the login cookie over https only. Set `false` only for a server reached over plain http on the shop's network |
 | `TRUST_PROXY` | no | `false` | `true` behind Caddy/nginx on the same machine; `2` on Render behind Vercel. See Limits |
-| `TELEGRAM_BOT_TOKEN` | no |  | With the one below: alerts and nightly backups go to Telegram. See Alerts |
-| `TELEGRAM_CHAT_ID` | no |  | The chat the bot writes to |
 | `CLOUDINARY_CLOUD_NAME` | no |         | With the two below, turns on "Upload design" on new print orders |
 | `CLOUDINARY_API_KEY`    | no |         | Digits, from the Cloudinary dashboard                        |
 | `CLOUDINARY_API_SECRET` | no |         | Stays on the server; only signatures go to the browser       |
@@ -99,50 +97,47 @@ cancelling links, joining and resetting are all in the audit log.
    transactions need) in the region closest to Render's Frankfurt, a database user, and under Network Access allow
    Render's outbound addresses (Render → service → Connect → Outbound; or `0.0.0.0/0` with a strong password). Copy
    the `mongodb+srv://…` address, with a database name, e.g. `…mongodb.net/pmt`.
-2. **Telegram bot** (alerts and backups): in Telegram, talk to **@BotFather**, `/newbot`, and copy the token. Send
-   your new bot any message, then open `https://api.telegram.org/bot<token>/getUpdates` and copy `chat.id`.
-3. **Backend: Render.** New → Blueprint → this repo; `render.yaml` sets up the API (`pimp-be`) and the nightly
-   backup (`pimp-be-backup`). Enter `MONGODB_URI`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` when asked;
-   `JWT_SECRET` is generated. The API runs with `NODE_ENV=production`: GraphiQL is off and unexpected errors reach
-   the app only as "Something went wrong". Note its address, e.g. `https://pimp-be.onrender.com`.
-4. **Frontend: Vercel.** Import `pimp-t-shirt-fr`, and in Settings → Environment Variables set `API_URL` to the
+2. **Backend: Render.** New → Blueprint → this repo; `render.yaml` sets up the API (`pimp-be`). Enter `MONGODB_URI`
+   when asked (and the Cloudinary keys, to turn on design uploads); `JWT_SECRET` is generated. The API runs with
+   `NODE_ENV=production`: GraphiQL is off and unexpected errors reach the app only as "Something went wrong". Note its address, e.g. `https://pimp-be.onrender.com`.
+3. **Frontend: Vercel.** Import `pimp-t-shirt-fr`, and in Settings → Environment Variables set `API_URL` to the
    backend's address (read when the app is **built**: redeploy after changing it) and
    `ENABLE_EXPERIMENTAL_COREPACK=1` (so Vercel uses the Yarn version in package.json). Set Settings → Functions →
    region to Frankfurt (`fra1`), next to the backend. The browser only talks to the Vercel app, which passes
    `/graphql` on to Render, so the login cookie belongs to the shop's own address. Vercel serves https.
-5. **Uptime check:** the server cannot report being down, so add a free monitor (e.g. UptimeRobot) on
-   `https://<backend>/health`, which answers 200 while the database is reachable and 503 when not, with its
-   Telegram alert turned on.
-6. **First check:** open the app, sign up the Owner, and keep the recovery code. A "Server started" message on
-   Telegram shows alerts work; the next morning's backup file shows backups work.
+4. **Uptime check:** the server cannot report being down, so add a free monitor (e.g. UptimeRobot) on
+   `https://<backend>/health`, which answers 200 while the database is reachable and 503 when not, with its email
+   alert turned on.
+5. **First check:** open the app, sign up the Owner, and keep the recovery code. Then take a first backup (below).
 
-### Alerts
+### Watching the server
 
-With `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` set, the Owner's Telegram gets a message when an unexpected error
-happens (each kind at most once every 10 minutes), when the server starts (after a deploy, or a crash), when it
-crashes, when the database connection is lost and when it is back, and when a backup fails.
+Nothing is sent anywhere: unexpected errors, crashes and the database connection being lost (and back) are written to
+the server's logs (Render → `pimp-be` → Logs), and the uptime check above emails when the server is down. Look at the
+logs after each deploy and whenever someone reports a problem.
 
 ### Backups
 
-Render runs `yarn backup` every night at midnight Tanzania time: the whole database, as one `.json.gz` file, is
-sent to the Telegram chat. Keep that chat, and keep it private: it is the shop's whole history, staff phone numbers
-and PIN hashes included (a short PIN can be found from its hash by someone with time and the file). To put the database back as it was in one of
-those files (everything saved since is lost):
+There is no automatic backup. `yarn backup` saves the whole database as one `.json.gz` file; run it with the
+production `MONGODB_URI` in `.env`, e.g. once a week and before each release, and keep the files somewhere private:
+each is the shop's whole history, staff phone numbers and PIN hashes included (a short PIN can be found from its hash
+by someone with time and the file). Atlas's own backups (on paid clusters) are a second copy. To put the database back
+as it was in one of those files (everything saved since is lost):
 
 ```sh
 yarn restore pimp-backup-2026-12-19T21-00Z.json.gz        # says what the file holds, changes nothing
 yarn restore pimp-backup-2026-12-19T21-00Z.json.gz --yes  # replaces the data, then restart the server
 ```
 
-Run it with the production `MONGODB_URI` in `.env` (or from the Render shell). Try it once on a test database, so
-it is known to work before it is needed. Atlas's own backups (on paid clusters) are a second copy.
+Run it with the production `MONGODB_URI` in `.env`. Try it once on a test database, so it is known to work before it
+is needed.
 
 ### On your own server instead
 
 Behind HTTPS (Caddy or nginx) on the same machine as the Next.js app, with `TRUST_PROXY=true`; make that proxy write
 the device's address into `X-Forwarded-For` (Caddy does by default; nginx:
 `proxy_set_header X-Forwarded-For $remote_addr;`). Build the frontend with `API_URL=http://127.0.0.1:4000`. MongoDB
-must run as a replica set. Schedule `yarn backup` nightly with cron.
+must run as a replica set. Schedule `yarn backup --out <folder>` nightly with cron.
 
 ## Owner forgot their PIN
 

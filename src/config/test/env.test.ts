@@ -28,13 +28,6 @@ describe('parseEnv', () => {
     expect(() => parseEnv({ ...valid, TRUST_PROXY: '0' })).toThrow('TRUST_PROXY');
   });
 
-  it('takes the Telegram bot and chat together, or neither', () => {
-    const bot = { TELEGRAM_BOT_TOKEN: `123456789:${'A'.repeat(35)}`, TELEGRAM_CHAT_ID: '987654321' };
-    expect(parseEnv({ ...valid, ...bot })).toMatchObject(bot);
-    expect(() => parseEnv({ ...valid, TELEGRAM_BOT_TOKEN: bot.TELEGRAM_BOT_TOKEN })).toThrow(/TELEGRAM_CHAT_ID: set TELEGRAM_BOT_TOKEN/);
-    expect(() => parseEnv({ ...valid, ...bot, TELEGRAM_BOT_TOKEN: 'nope' })).toThrow(/TELEGRAM_BOT_TOKEN/);
-  });
-
   it('reports an empty required value as missing', () => {
     expect(() => parseEnv({ ...valid, JWT_SECRET: '' })).toThrow(/JWT_SECRET/);
   });
