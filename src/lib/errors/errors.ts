@@ -1,5 +1,4 @@
 import { GraphQLError, type GraphQLErrorOptions } from 'graphql';
-import { reportError } from '../alerts/alerts.ts';
 
 export const ErrorCode = {
   BAD_USER_INPUT: 'BAD_USER_INPUT',
@@ -65,7 +64,8 @@ export function maskError(error: unknown, message: string, isDev = false): Error
     return appError(ErrorCode.BAD_USER_INPUT, located.message, { nodes: located.nodes ?? null });
   }
 
-  void reportError(original);
+  // Unexpected: logged in full for whoever reads the server logs (Render → Logs); the app sees only `message`.
+  console.error(original);
   return appError(
     ErrorCode.INTERNAL_SERVER_ERROR,
     isDev && original instanceof Error ? original.message : message,

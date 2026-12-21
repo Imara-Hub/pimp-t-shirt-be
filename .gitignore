@@ -18,3 +18,6 @@ node_modules
 
 # Local env
 .env
+
+# Database backups (yarn backup): the shop's data, never commit
+pimp-backup-*.json.gz
