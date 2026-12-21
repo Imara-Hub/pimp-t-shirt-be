@@ -1,7 +1,7 @@
 import { hasPermission, requirePermission } from '../../graphql/guards.ts';
 import { mustChangePin } from '../../shared/schemas/pin.ts';
 import type { Resolvers } from '../../types/graphql.ts';
-import { createUser, deactivateUser, listUsers, updateUser } from './service.ts';
+import { deactivateUser, listUsers, updateUser } from './service.ts';
 
 export const usersResolvers: Resolvers = {
   Query: {
@@ -17,10 +17,6 @@ export const usersResolvers: Resolvers = {
       hasPermission(ctx, 'staffSales') ? ctx.loaders.salesThisMonth.load(user._id.toString()) : null,
   },
   Mutation: {
-    createUser: (_parent, { input }, ctx) => {
-      const actor = requirePermission(ctx, 'createUser');
-      return createUser(actor, input);
-    },
     updateUser: (_parent, { id, input }, ctx) => {
       const actor = requirePermission(ctx, 'updateUser');
       return updateUser(actor, id, input);

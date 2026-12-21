@@ -50,7 +50,10 @@ export function listUsers(): Promise<UserDoc[]> {
   return UserModel.find().sort({ active: -1, name: 1 }).collation({ locale: 'en', strength: 2 }).exec();
 }
 
-/** Creates a staff account. `actor` null records the new user as creating their own account. */
+/**
+ * Creates an account with a known PIN. Not in the API (staff join through links); used by the demo data and tests.
+ * `actor` null records the new user as creating their own account.
+ */
 export async function createUser(actor: UserDoc | null, input: unknown): Promise<UserDoc> {
   const { pin, ...data } = parseInput(createUserSchema, input);
   const pinHash = await hashPin(pin);
@@ -102,12 +105,9 @@ async function applyUserChanges(
   return writeUser(async (session) => {
     const user = await findUser(id, session);
 
+    // Promotion on a 4-digit PIN is fine: mustChangePin asks for 6 digits at their next login.
     const role = changes.role ?? user.role;
     if (changes.pin != null && needsSixDigits(role) && changes.pin.length !== 6) throw fieldError('pin', SIX_DIGITS_NEEDED);
-    const promotedOnShortPin = changes.role != null && changes.role !== user.role && !changes.pin && needsSixDigits(role) && user.pinLength !== 6;
-    if (promotedOnShortPin) {
-      throw fieldError('role', `${SIX_DIGITS_NEEDED}: give ${user.name} a new 6-digit PIN first.`);
-    }
 
     if (changes.active === false && user.id === actor.id) {
       throw fieldError('active', 'You cannot deactivate your own account.');
@@ -174,7 +174,7 @@ async function claimOtherActiveOwner(user: UserDoc, session: ClientSession): Pro
  * Runs a user write and its audit entry in one transaction, and turns the unique-index violation
  * on phone into a clear BAD_USER_INPUT.
  */
-async function writeUser(write: (session: ClientSession) => Promise<UserDoc>): Promise<UserDoc> {
+export async function writeUser(write: (session: ClientSession) => Promise<UserDoc>): Promise<UserDoc> {
   try {
     return await mongoose.connection.transaction(write);
   } catch (error) {

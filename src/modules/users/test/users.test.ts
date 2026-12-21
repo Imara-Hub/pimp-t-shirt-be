@@ -19,11 +19,6 @@ interface UserView {
 const USERS = /* GraphQL */ `
   query { users { id name phone role active } }
 `;
-const CREATE = /* GraphQL */ `
-  mutation ($input: CreateUserInput!) {
-    createUser(input: $input) { id name phone role active }
-  }
-`;
 const UPDATE = /* GraphQL */ `
   mutation ($id: ID!, $input: UpdateUserInput!) {
     updateUser(id: $id, input: $input) { id name phone role active }
@@ -34,8 +29,6 @@ const DEACTIVATE = /* GraphQL */ `
     deactivateUser(id: $id) { id active }
   }
 `;
-
-const newCashier = { name: 'Asha', phone: '0712345678', pin: '2468', role: 'CASHIER' };
 
 useTestDb();
 
@@ -50,42 +43,22 @@ describe('staff management', () => {
     return execute<TData>(query, { token: owner.token, variables });
   }
 
-  it('lets the Owner create a user who can then log in', async () => {
-    const result = await asOwner(CREATE, { input: newCashier });
-
-    expect(result.errors).toBeUndefined();
-    expect(result.data?.createUser).toMatchObject({
-      name: 'Asha',
-      phone: '+255712345678',
-      role: 'CASHIER',
-      active: true,
-    });
-    await expect(login({ phone: '0712345678', pin: '2468' })).resolves.toBeDefined();
-  });
-
-  it('never exposes the PIN hash', async () => {
-    const result = await asOwner('query { users { pinHash } }');
-    expect(errorCode(result)).toBe('GRAPHQL_VALIDATION_FAILED');
+  it('never exposes the PIN hash, and takes no PIN: staff choose their own through a link', async () => {
+    expect(errorCode(await asOwner('query { users { pinHash } }'))).toBe('GRAPHQL_VALIDATION_FAILED');
+    const withPin = await asOwner(UPDATE, { id: owner.user.id, input: { pin: '135790' } });
+    expect(errorCode(withPin)).toBe('BAD_USER_INPUT');
+    expect(errorCode(await asOwner('mutation { createUser(input: {}) { id } }'))).toBe('GRAPHQL_VALIDATION_FAILED');
   });
 
   it('rejects a phone number that is already used, whatever its format', async () => {
-    await asOwner(CREATE, { input: newCashier });
-    const result = await asOwner(CREATE, { input: { ...newCashier, phone: '+255 712 345 678' } });
+    await createTestUser('CASHIER', { phone: '0712345678' });
+    const { user } = await createTestUser('CASHIER');
+    const result = await asOwner(UPDATE, { id: user.id, input: { phone: '+255 712 345 678' } });
 
     expect(errorCode(result)).toBe('BAD_USER_INPUT');
     expect(result.errors?.[0]?.extensions?.issues).toEqual([
       { path: 'phone', message: 'A user with this phone number already exists.' },
     ]);
-  });
-
-  it('lists every invalid field', async () => {
-    const result = await asOwner(CREATE, {
-      input: { name: ' ', phone: '12345', pin: '12', role: 'CASHIER' },
-    });
-
-    expect(errorCode(result)).toBe('BAD_USER_INPUT');
-    const issues = result.errors?.[0]?.extensions?.issues as { path: string }[];
-    expect(issues.map((issue) => issue.path).sort()).toEqual(['name', 'phone', 'pin']);
   });
 
   it('lists active staff first, then by name', async () => {
@@ -109,28 +82,6 @@ describe('staff management', () => {
   it('rejects an update with nothing to change', async () => {
     const { user } = await createTestUser('CASHIER');
     expect(errorCode(await asOwner(UPDATE, { id: user.id, input: {} }))).toBe('BAD_USER_INPUT');
-  });
-
-  it('a new PIN replaces the old one and unlocks the account', async () => {
-    const { user, pin } = await createTestUser('CASHIER');
-    await UserModel.updateOne({ _id: user._id }, { lockedUntil: new Date(Date.now() + 60_000) });
-
-    await asOwner(UPDATE, { id: user.id, input: { pin: '9753' } });
-
-    await expect(login({ phone: user.phone, pin })).rejects.toThrow('Invalid phone number or PIN.');
-    await expect(login({ phone: user.phone, pin: '9753' })).resolves.toBeDefined();
-  });
-
-  it('a new PIN logs the user out of every older session', async () => {
-    const cashier = await createTestUser('CASHIER');
-    const ME = 'query { me { id } }';
-    expect((await execute(ME, { token: cashier.token })).errors).toBeUndefined();
-
-    await asOwner(UPDATE, { id: cashier.user.id, input: { pin: '9753' } });
-
-    expect(errorCode(await execute(ME, { token: cashier.token }))).toBe('UNAUTHENTICATED');
-    const fresh = await login({ phone: cashier.user.phone, pin: '9753' });
-    expect((await execute(ME, { token: fresh.token })).errors).toBeUndefined();
   });
 
   it('a token from before a deactivation stays dead after reactivation', async () => {
@@ -194,7 +145,6 @@ describe('staff management permissions', () => {
   const unknownId = '0123456789abcdef01234567';
   itEnforcesPermissions([
     { permission: 'users', query: USERS },
-    { permission: 'createUser', query: CREATE, variables: { input: newCashier } },
     { permission: 'updateUser', query: UPDATE, variables: { id: unknownId, input: { name: 'X' } } },
     { permission: 'deactivateUser', query: DEACTIVATE, variables: { id: unknownId } },
   ]);
@@ -210,19 +160,15 @@ describe('PIN rule for new and changed PINs', () => {
     expect((await createTestUser(role, { pin: '123456' })).user.pinLength).toBe(6);
   });
 
-  it('makes someone a Manager only with a 6-digit PIN, and never resets a Manager to 4 digits', async () => {
+  it('makes a Cashier on 4 digits a Manager, who then must choose 6 digits before anything else', async () => {
     const owner = await createTestUser('OWNER');
-    const { user } = await createTestUser('CASHIER', { pin: '1234' });
+    const cashier = await createTestUser('CASHIER', { pin: '1234' });
 
-    const promoted = await execute(UPDATE, { token: owner.token, variables: { id: user.id, input: { role: 'MANAGER' } } });
-    expect(promoted.errors?.[0]?.extensions?.issues).toEqual([
-      { path: 'role', message: `Owners and Managers need a 6-digit PIN: give ${user.name} a new 6-digit PIN first.` },
-    ]);
-    const withPin = await execute(UPDATE, { token: owner.token, variables: { id: user.id, input: { role: 'MANAGER', pin: '135790' } } });
-    expect(withPin.errors).toBeUndefined();
-
-    const shortPin = await execute(UPDATE, { token: owner.token, variables: { id: user.id, input: { pin: '1357' } } });
-    expect(shortPin.errors?.[0]?.extensions?.issues).toEqual([{ path: 'pin', message: 'Owners and Managers need a 6-digit PIN' }]);
+    const promoted = await execute(UPDATE, { token: owner.token, variables: { id: cashier.user.id, input: { role: 'MANAGER' } } });
+    expect(promoted.errors).toBeUndefined();
+    const me = await execute<{ me: { mustChangePin: boolean } }>('{ me { mustChangePin } }', { token: cashier.token });
+    expect(me.data?.me.mustChangePin).toBe(true);
+    expect(errorCode(await execute('{ products { id } }', { token: cashier.token }))).toBe('PIN_CHANGE_REQUIRED');
   });
 });
 

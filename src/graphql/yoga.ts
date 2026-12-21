@@ -8,6 +8,7 @@ import { authResolvers } from '../modules/auth/resolvers.ts';
 import { catalogueResolvers } from '../modules/catalogue/resolvers.ts';
 import { customersResolvers } from '../modules/customers/resolvers.ts';
 import { healthResolvers } from '../modules/health/resolvers.ts';
+import { invitesResolvers } from '../modules/invites/resolvers.ts';
 import { printOrdersResolvers } from '../modules/print-orders/resolvers.ts';
 import { reportsResolvers } from '../modules/reports/resolvers.ts';
 import { uploadsResolvers } from '../modules/uploads/resolvers.ts';
@@ -33,6 +34,7 @@ const resolvers: Resolvers[] = [
   healthResolvers,
   authResolvers,
   usersResolvers,
+  invitesResolvers,
   auditResolvers,
   catalogueResolvers,
   stockResolvers,

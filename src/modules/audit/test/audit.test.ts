@@ -6,7 +6,7 @@ import { errorCode, execute } from '../../../test/graphql.ts';
 import { itEnforcesPermissions } from '../../../test/permissions.ts';
 import { login, signUpOwner } from '../../auth/service.ts';
 import { UserModel } from '../../users/model.ts';
-import { deactivateUser, updateUser } from '../../users/service.ts';
+import { createUser, deactivateUser, updateUser } from '../../users/service.ts';
 import { AuditLogModel } from '../model.ts';
 
 interface EntryView {
@@ -33,9 +33,6 @@ const AUDIT_LOG = /* GraphQL */ `
     }
   }
 `;
-const CREATE = /* GraphQL */ `
-  mutation ($input: CreateUserInput!) { createUser(input: $input) { id } }
-`;
 
 useTestDb();
 
@@ -58,11 +55,8 @@ describe('audit entries for staff changes', () => {
   }
 
   it('records who created a user and with what details, without the PIN', async () => {
-    const result = await execute<{ createUser: { id: string } }>(CREATE, {
-      token: owner.token,
-      variables: { input: { name: 'Asha', phone: '0712345678', pin: '2468', role: 'CASHIER' } },
-    });
-    const id = result.data?.createUser.id ?? '';
+    const created = await createUser(owner.user, { name: 'Asha', phone: '0712345678', pin: '2468', role: 'CASHIER' });
+    const id = created.id;
 
     const [entry, ...rest] = await entriesFor(id);
     expect(rest).toHaveLength(0);
