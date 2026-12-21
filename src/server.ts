@@ -3,10 +3,12 @@ import { createApp } from './app.ts';
 import { connectDb, disconnectDb } from './config/db.ts';
 import { env } from './config/env.ts';
 import { alert, reportError } from './lib/alerts/alerts.ts';
+import { dropOldPhoneIndex } from './modules/users/model.ts';
 
 const app = createApp({ isDev: env.NODE_ENV !== 'production', trustProxy: env.TRUST_PROXY });
 
 await connectDb(env.MONGODB_URI);
+await dropOldPhoneIndex();
 // The driver reconnects by itself; the Owner hears when the shop cannot save anything, and when it can again.
 mongoose.connection.on('disconnected', () => void alert('Database connection lost', 'Sales cannot be saved until it is back.'));
 mongoose.connection.on('reconnected', () => void alert('Database connection back'));

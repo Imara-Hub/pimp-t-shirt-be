@@ -31,7 +31,7 @@ export type Scalars = {
 };
 
 export type AcceptInviteInput = {
-  /** JOIN only: their own Tanzanian mobile number, e.g. 0712345678. */
+  /** JOIN only, optional (needed for an Owner): their own Tanzanian mobile number, e.g. 0712345678. */
   phone?: InputMaybe<Scalars['String']['input']>;
   /** 4 or 6 digits; 6 for Owners and Managers. */
   pin: Scalars['String']['input'];
@@ -216,6 +216,16 @@ export type CreateSaleInput = {
   payments: Array<PaymentInput>;
 };
 
+export type CreateUserInput = {
+  /** Staff log in by tapping their name, so no two active accounts share one. */
+  name: Scalars['String']['input'];
+  /** Tanzanian mobile number, e.g. 0712345678. Needed for Owners only. */
+  phone?: InputMaybe<Scalars['String']['input']>;
+  /** 4 or 6 digits; 6 for Owners and Managers. */
+  pin: Scalars['String']['input'];
+  role: Role;
+};
+
 /** Someone who buys or orders prints. There is no credit: a customer is only a name and a way to reach them. */
 export type Customer = {
   __typename?: 'Customer';
@@ -268,7 +278,7 @@ export type HourSales = {
   salesCount: Scalars['Int']['output'];
 };
 
-/** A one-time link the Owner sends, so staff type their own phone number and PIN. Works for 48 hours. */
+/** A one-time link the Owner sends, so staff choose their own PIN. Works for 48 hours. */
 export type Invite = {
   __typename?: 'Invite';
   createdAt: Scalars['DateTime']['output'];
@@ -309,9 +319,16 @@ export type LogSpoilageInput = {
 };
 
 export type LoginInput = {
-  /** Tanzanian mobile number, e.g. 0712345678. */
-  phone: Scalars['String']['input'];
   pin: Scalars['String']['input'];
+  /** The account tapped on the login page (from loginNames). */
+  userId: Scalars['ID']['input'];
+};
+
+/** Someone who can log in, as the login page lists them: the name only. */
+export type LoginName = {
+  __typename?: 'LoginName';
+  id: Scalars['ID']['output'];
+  name: Scalars['String']['output'];
 };
 
 /** Shirts ruined in printing: written off and replaced from the shelf. */
@@ -359,6 +376,8 @@ export type Mutation = {
   createProduct: Product;
   /** Cashier, through your shift for today. Prices come from the catalogue; INSUFFICIENT_STOCK if a shirt ran out. */
   createSale: Sale;
+  /** Owner only. Adds someone with a PIN the Owner chooses; inviteStaff instead sends a link so they choose their own. */
+  createUser: User;
   /** Owner only. The user can no longer log in; their current token stops working at once. */
   deactivateUser: User;
   /** Owner only. A link for someone new to join with the name and role given. */
@@ -458,6 +477,11 @@ export type MutationCreateProductArgs = {
 
 export type MutationCreateSaleArgs = {
   input: CreateSaleInput;
+};
+
+
+export type MutationCreateUserArgs = {
+  input: CreateUserInput;
 };
 
 
@@ -854,6 +878,8 @@ export type Query = {
   invite: Invite;
   /** Owner only. Links not yet used, cancelled or expired, newest first. */
   invites: Array<Invite>;
+  /** Public: the active accounts' names, A to Z, for the login page. No phone or role. */
+  loginNames: Array<LoginName>;
   /** Sizes and colours of active products at or below their low-stock level, emptiest first. */
   lowStock: Array<Variant>;
   /** The logged-in user. */
@@ -1368,11 +1394,12 @@ export type UpdateProductInput = {
   price?: InputMaybe<Scalars['Money']['input']>;
 };
 
-/** Only the fields you send are changed. PINs are never set here: staff choose their own through a link (pinResetLink). Someone made a Manager or Owner while on a 4-digit PIN chooses 6 digits at their next login. */
+/** Only the fields you send are changed; send phone as null to remove a staff member's number (an Owner must keep one). Setting a new PIN (or pinResetLink, for one they choose) also unlocks the account and logs the user out of every device. Owners and Managers need a 6-digit PIN; someone made one while on 4 digits is reminded to choose 6. */
 export type UpdateUserInput = {
   active?: InputMaybe<Scalars['Boolean']['input']>;
   name?: InputMaybe<Scalars['String']['input']>;
   phone?: InputMaybe<Scalars['String']['input']>;
+  pin?: InputMaybe<Scalars['String']['input']>;
   role?: InputMaybe<Role>;
 };
 
@@ -1384,11 +1411,11 @@ export type User = {
   /** True once an Owner has a recovery code to get back in with if they forget their PIN. */
   hasRecoveryCode: Scalars['Boolean']['output'];
   id: Scalars['ID']['output'];
-  /** True for an Owner or Manager still on a 4-digit PIN: they must choose a 6-digit one (changeMyPin) before anything else. */
+  /** True for an Owner or Manager still on a 4-digit PIN: the app reminds them to choose a 6-digit one (changeMyPin). Nothing is blocked. */
   mustChangePin: Scalars['Boolean']['output'];
   name: Scalars['String']['output'];
-  /** Normalised to +255XXXXXXXXX. */
-  phone: Scalars['String']['output'];
+  /** Normalised to +255XXXXXXXXX. Owners always have one; staff may not. */
+  phone?: Maybe<Scalars['String']['output']>;
   role: Role;
   /** Completed till sales since the 1st of this month, shop time. Owner only; null for others. */
   salesThisMonth?: Maybe<StaffSales>;
@@ -1507,6 +1534,7 @@ export type ResolversTypes = {
   CreatePrintOrderInput: CreatePrintOrderInput;
   CreateProductInput: CreateProductInput;
   CreateSaleInput: CreateSaleInput;
+  CreateUserInput: CreateUserInput;
   Customer: ResolverTypeWrapper<CustomerDoc>;
   CustomerPage: ResolverTypeWrapper<Omit<CustomerPage, 'items'> & { items: Array<ResolversTypes['Customer']> }>;
   CustomerSummary: ResolverTypeWrapper<CustomerSummary>;
@@ -1522,6 +1550,7 @@ export type ResolversTypes = {
   InviteStaffInput: InviteStaffInput;
   LogSpoilageInput: LogSpoilageInput;
   LoginInput: LoginInput;
+  LoginName: ResolverTypeWrapper<LoginName>;
   Misprint: ResolverTypeWrapper<MisprintRecord>;
   Money: ResolverTypeWrapper<Scalars['Money']['output']>;
   MovePrintJobInput: MovePrintJobInput;
@@ -1619,6 +1648,7 @@ export type ResolversParentTypes = {
   CreatePrintOrderInput: CreatePrintOrderInput;
   CreateProductInput: CreateProductInput;
   CreateSaleInput: CreateSaleInput;
+  CreateUserInput: CreateUserInput;
   Customer: CustomerDoc;
   CustomerPage: Omit<CustomerPage, 'items'> & { items: Array<ResolversParentTypes['Customer']> };
   CustomerSummary: CustomerSummary;
@@ -1632,6 +1662,7 @@ export type ResolversParentTypes = {
   InviteStaffInput: InviteStaffInput;
   LogSpoilageInput: LogSpoilageInput;
   LoginInput: LoginInput;
+  LoginName: LoginName;
   Misprint: MisprintRecord;
   Money: Scalars['Money']['output'];
   MovePrintJobInput: MovePrintJobInput;
@@ -1779,6 +1810,11 @@ export type InviteLinkResolvers<ContextType = GraphQLContext, ParentType extends
   token?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
 };
 
+export type LoginNameResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['LoginName'] = ResolversParentTypes['LoginName']> = {
+  id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
+  name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+};
+
 export type MisprintResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['Misprint'] = ResolversParentTypes['Misprint']> = {
   actorName?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   at?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
@@ -1806,6 +1842,7 @@ export type MutationResolvers<ContextType = GraphQLContext, ParentType extends R
   createPrintOrder?: Resolver<ResolversTypes['PrintOrder'], ParentType, ContextType, RequireFields<MutationCreatePrintOrderArgs, 'input'>>;
   createProduct?: Resolver<ResolversTypes['Product'], ParentType, ContextType, RequireFields<MutationCreateProductArgs, 'input'>>;
   createSale?: Resolver<ResolversTypes['Sale'], ParentType, ContextType, RequireFields<MutationCreateSaleArgs, 'input'>>;
+  createUser?: Resolver<ResolversTypes['User'], ParentType, ContextType, RequireFields<MutationCreateUserArgs, 'input'>>;
   deactivateUser?: Resolver<ResolversTypes['User'], ParentType, ContextType, RequireFields<MutationDeactivateUserArgs, 'id'>>;
   inviteStaff?: Resolver<ResolversTypes['InviteLink'], ParentType, ContextType, RequireFields<MutationInviteStaffArgs, 'input'>>;
   logSpoilage?: Resolver<ResolversTypes['PrintJob'], ParentType, ContextType, RequireFields<MutationLogSpoilageArgs, 'id' | 'input'>>;
@@ -1984,6 +2021,7 @@ export type QueryResolvers<ContextType = GraphQLContext, ParentType extends Reso
   health?: Resolver<ResolversTypes['Health'], ParentType, ContextType>;
   invite?: Resolver<ResolversTypes['Invite'], ParentType, ContextType, RequireFields<QueryInviteArgs, 'token'>>;
   invites?: Resolver<Array<ResolversTypes['Invite']>, ParentType, ContextType>;
+  loginNames?: Resolver<Array<ResolversTypes['LoginName']>, ParentType, ContextType>;
   lowStock?: Resolver<Array<ResolversTypes['Variant']>, ParentType, ContextType>;
   me?: Resolver<ResolversTypes['User'], ParentType, ContextType>;
   myShift?: Resolver<Maybe<ResolversTypes['Shift']>, ParentType, ContextType>;
@@ -2175,7 +2213,7 @@ export type UserResolvers<ContextType = GraphQLContext, ParentType extends Resol
   id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
   mustChangePin?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
-  phone?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  phone?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   role?: Resolver<ResolversTypes['Role'], ParentType, ContextType>;
   salesThisMonth?: Resolver<Maybe<ResolversTypes['StaffSales']>, ParentType, ContextType>;
   updatedAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
@@ -2206,6 +2244,7 @@ export type Resolvers<ContextType = GraphQLContext> = {
   HourSales?: HourSalesResolvers<ContextType>;
   Invite?: InviteResolvers<ContextType>;
   InviteLink?: InviteLinkResolvers<ContextType>;
+  LoginName?: LoginNameResolvers<ContextType>;
   Misprint?: MisprintResolvers<ContextType>;
   Money?: GraphQLScalarType;
   Mutation?: MutationResolvers<ContextType>;

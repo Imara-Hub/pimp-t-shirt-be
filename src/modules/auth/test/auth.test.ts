@@ -8,6 +8,7 @@ import { itEnforcesPermissions } from '../../../test/permissions.ts';
 import { UserModel } from '../../users/model.ts';
 import { deactivateUser } from '../../users/service.ts';
 import { AuditLogModel } from '../../audit/model.ts';
+import { loginInput } from '../../../test/login.ts';
 import { INVALID_CREDENTIALS } from '../service.ts';
 
 interface LoginData {
@@ -30,8 +31,8 @@ const ME = /* GraphQL */ `
 const PHONE = '0712345678';
 const PIN = '4321';
 
-function loginWith(pin: string, phone = PHONE) {
-  return execute<LoginData>(LOGIN, { variables: { input: { phone, pin } } });
+async function loginWith(pin: string, phone = PHONE) {
+  return execute<LoginData>(LOGIN, { variables: { input: await loginInput(phone, pin) } });
 }
 
 async function failTimes(times: number): Promise<void> {
@@ -50,8 +51,22 @@ describe('login', () => {
     await createTestUser('CASHIER', { phone: PHONE, pin: PIN });
   });
 
-  it('logs in for 12 hours with an HttpOnly cookie for the right phone and PIN, in any phone format', async () => {
-    const response = await send(LOGIN, { variables: { input: { phone: '+255 712 345 678', pin: PIN } } });
+  it('lists the names to tap, A to Z: active accounts only, with no phone or role', async () => {
+    await createTestUser('CASHIER', { name: 'zawadi' });
+    const gone = await createTestUser('CASHIER', { name: 'Gone' });
+    await UserModel.updateOne({ _id: gone.user._id }, { active: false });
+    const result = await execute<{ loginNames: { id: string; name: string }[] }>('{ loginNames { id name } }');
+    expect(result.data?.loginNames.map((entry) => entry.name)).toEqual(['CASHIER 1', 'zawadi'].sort((a, b) => a.localeCompare(b)));
+    expect(errorCode(await execute('{ loginNames { phone } }'))).toBe('GRAPHQL_VALIDATION_FAILED');
+  });
+
+  it('answers a malformed account id like a wrong PIN', async () => {
+    const result = await execute(LOGIN, { variables: { input: { userId: 'nope', pin: PIN } } });
+    expect(result.errors?.[0]?.message).toBe(INVALID_CREDENTIALS);
+  });
+
+  it('logs in for 12 hours with an HttpOnly cookie for the tapped name and right PIN', async () => {
+    const response = await send(LOGIN, { variables: { input: await loginInput('+255 712 345 678', PIN) } });
     const result = (await response.json()) as { data?: LoginData; errors?: unknown };
 
     expect(result.errors).toBeUndefined();
@@ -68,11 +83,11 @@ describe('login', () => {
   });
 
   it('sends nothing in the cookie when the login fails', async () => {
-    const response = await send(LOGIN, { variables: { input: { phone: PHONE, pin: '9999' } } });
+    const response = await send(LOGIN, { variables: { input: await loginInput(PHONE, '9999') } });
     expect(sessionTokenFrom(response)).toBeUndefined();
   });
 
-  it('gives the same answer for a wrong PIN, an unknown phone and a locked account, so numbers cannot be probed', async () => {
+  it('gives the same answer for a wrong PIN, an unknown account and a locked account', async () => {
     const wrongPin = await loginWith('9999');
     const unknownPhone = await loginWith(PIN, '0799999999');
     await failTimes(4);
@@ -83,7 +98,7 @@ describe('login', () => {
       expect(result.errors?.[0]?.message).toBe(INVALID_CREDENTIALS);
     }
     expect(INVALID_CREDENTIALS).toBe(
-      'Invalid phone number or PIN. After 5 wrong PINs in a row the account is locked: 15 minutes, then 1 hour, then 24 hours.',
+      'Wrong PIN. After 5 wrong PINs in a row the account is locked: 15 minutes, then 1 hour, then 24 hours.',
     );
   });
 
@@ -195,8 +210,8 @@ describe('login', () => {
 });
 
 describe('login rate limit', () => {
-  const attempt = (phone: string, pin: string, clientAddress: string) =>
-    execute<LoginData>(LOGIN, { variables: { input: { phone, pin } }, clientAddress });
+  const attempt = async (phone: string, pin: string, clientAddress: string) =>
+    execute<LoginData>(LOGIN, { variables: { input: await loginInput(phone, pin) }, clientAddress });
 
   it('never counts right PINs, so staff sharing one address keep getting in', async () => {
     await createTestUser('CASHIER', { phone: PHONE, pin: PIN });
@@ -252,7 +267,7 @@ describe('session cookie', () => {
     await createTestUser('CASHIER', { phone: PHONE, pin: PIN });
     env.COOKIE_SECURE = true;
     try {
-      const response = await send(LOGIN, { variables: { input: { phone: PHONE, pin: PIN } } });
+      const response = await send(LOGIN, { variables: { input: await loginInput(PHONE, PIN) } });
       expect(response.headers.getSetCookie()[0]).toMatch(/; Secure$/);
     } finally {
       delete env.COOKIE_SECURE;
@@ -281,14 +296,12 @@ describe('6-digit PIN for Owners and Managers', () => {
     return send(CHANGE_PIN, { token, variables: { input: { currentPin, newPin } } });
   }
 
-  it('holds back an Owner or Manager on a 4-digit PIN until they choose a 6-digit one', async () => {
+  it('reminds an Owner or Manager on a 4-digit PIN to choose 6 digits, without blocking anything', async () => {
     const manager = await managerOnShortPin();
 
     const me = await execute<{ me: { mustChangePin: boolean } }>(ME_PIN, { token: manager.token });
     expect(me.data?.me.mustChangePin).toBe(true);
-    const products = await execute('{ products { id } }', { token: manager.token });
-    expect(errorCode(products)).toBe('PIN_CHANGE_REQUIRED');
-    expect(products.errors?.[0]?.message).toBe('Owners and Managers need a 6-digit PIN: choose one to carry on.');
+    expect((await execute('{ products { id } }', { token: manager.token })).errors).toBeUndefined();
   });
 
   it('changes the PIN given the current one: this session carries on, every other one ends, and it is audited', async () => {

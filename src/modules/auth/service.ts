@@ -20,15 +20,15 @@ const LOCK_STEPS_MS = [15 * 60_000, 60 * 60_000, 24 * 60 * 60_000];
 const LOCK_STEP_NAMES = ['15 minutes', '1 hour', '24 hours'];
 
 /**
- * The one answer to every failed login: wrong PIN, unknown or deactivated phone, or a locked account. A separate "locked"
- * answer would tell anyone trying numbers which ones belong to staff; this one still tells staff about the lock.
+ * The one answer to every failed login: wrong PIN, unknown or deactivated account, or a locked account. A separate
+ * "locked" answer would help someone guessing; this one still tells staff about the lock.
  */
-export const INVALID_CREDENTIALS = `Invalid phone number or PIN. After ${MAX_FAILED_PINS} wrong PINs in a row the account is locked: ${LOCK_STEP_NAMES.join(', then ')}.`;
+export const INVALID_CREDENTIALS = `Wrong PIN. After ${MAX_FAILED_PINS} wrong PINs in a row the account is locked: ${LOCK_STEP_NAMES.join(', then ')}.`;
 
-/** Checked when the phone is unknown, so that answer takes as long as a real PIN check. */
+/** Checked when the account is unknown, so that answer takes as long as a real PIN check. */
 const DUMMY_PIN_HASH = hashPin('000000');
 
-const loginSchema = z.object({ phone: tzPhoneSchema, pin: pinSchema });
+const loginSchema = z.object({ userId: z.string().min(1).max(100), pin: pinSchema });
 
 export interface LoginResult extends SignedToken {
   user: UserDoc;
@@ -102,11 +102,18 @@ export function recoverOwnerPinFrom(input: unknown, clientAddress: string): Prom
   return limitFailures(clientAddress, () => recoverOwnerPin(input));
 }
 
-export async function login(input: unknown): Promise<LoginResult> {
-  const { phone, pin } = parseInput(loginSchema, input);
+/** Public: who can log in, by name only (no phone or role), for the login page's buttons. */
+export async function loginNames(): Promise<{ id: string; name: string }[]> {
+  const users = await UserModel.find({ active: true }, { name: 1 }).sort({ name: 1 }).collation({ locale: 'en', strength: 2 }).lean();
+  return users.map((user) => ({ id: user._id.toString(), name: user.name }));
+}
 
-  // Unknown and deactivated accounts get the same answer, so phone numbers can't be probed.
-  const user = await UserModel.findOne({ phone });
+/** Logs in the account tapped on the login page with its PIN. */
+export async function login(input: unknown): Promise<LoginResult> {
+  const { userId, pin } = parseInput(loginSchema, input);
+
+  // Unknown and deactivated accounts get the same answer as a wrong PIN.
+  const user = mongoose.isValidObjectId(userId) ? await UserModel.findById(userId) : null;
   if (!user?.active) {
     await verifyPin(pin, await DUMMY_PIN_HASH);
     throw unauthenticated(INVALID_CREDENTIALS);

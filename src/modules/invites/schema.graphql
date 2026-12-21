@@ -5,7 +5,7 @@ enum InviteKind {
   PIN_RESET
 }
 
-"A one-time link the Owner sends, so staff type their own phone number and PIN. Works for 48 hours."
+"A one-time link the Owner sends, so staff choose their own PIN. Works for 48 hours."
 type Invite {
   id: ID!
   kind: InviteKind!
@@ -31,7 +31,7 @@ input InviteStaffInput {
 
 input AcceptInviteInput {
   token: String!
-  "JOIN only: their own Tanzanian mobile number, e.g. 0712345678."
+  "JOIN only, optional (needed for an Owner): their own Tanzanian mobile number, e.g. 0712345678."
   phone: String
   "4 or 6 digits; 6 for Owners and Managers."
   pin: String!

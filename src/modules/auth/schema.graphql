@@ -1,7 +1,13 @@
 input LoginInput {
-  "Tanzanian mobile number, e.g. 0712345678."
-  phone: String!
+  "The account tapped on the login page (from loginNames)."
+  userId: ID!
   pin: String!
+}
+
+"Someone who can log in, as the login page lists them: the name only."
+type LoginName {
+  id: ID!
+  name: String!
 }
 
 input SignUpOwnerInput {
@@ -46,6 +52,8 @@ type Query {
   me: User!
   "Public."
   setupStatus: SetupStatus!
+  "Public: the active accounts' names, A to Z, for the login page. No phone or role."
+  loginNames: [LoginName!]!
 }
 
 type Mutation {

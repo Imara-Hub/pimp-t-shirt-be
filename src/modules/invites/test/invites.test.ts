@@ -4,7 +4,7 @@ import { createTestUser, type TestUser } from '../../../test/factories.ts';
 import { errorCode, execute, send, sessionTokenFrom } from '../../../test/graphql.ts';
 import { itEnforcesPermissions } from '../../../test/permissions.ts';
 import { AuditLogModel } from '../../audit/model.ts';
-import { login } from '../../auth/service.ts';
+import { loginByPhone } from '../../../test/login.ts';
 import { UserModel } from '../../users/model.ts';
 import { InviteModel } from '../model.ts';
 import { INVITE_LIFETIME_MS, LINK_GONE } from '../service.ts';
@@ -76,7 +76,7 @@ describe('join links', () => {
     expect(result.errors).toBeUndefined();
     expect(result.data?.acceptInvite.user).toMatchObject({ name: 'Asha Juma', phone: '+255712345678', role: 'CASHIER' });
     expect((await execute('{ me { name } }', { token: sessionTokenFrom(response) })).data).toEqual({ me: { name: 'Asha Juma' } });
-    await expect(login({ phone: '0712345678', pin: '2468' })).resolves.toBeDefined();
+    await expect(loginByPhone('0712345678', '2468')).resolves.toBeDefined();
 
     // The audit log shows the Owner as the one who added them, and the link stored only as a hash.
     const created = await AuditLogModel.findOne({ action: 'USER_CREATED', actorId: owner.user._id }).lean();
@@ -107,13 +107,10 @@ describe('join links', () => {
     expect(await AuditLogModel.countDocuments({ action: 'LINK_CANCELLED' })).toBe(1);
   });
 
-  it('needs a phone number, a free one, and 6 digits for a Manager; a failed try leaves the link usable', async () => {
+  it('needs a free phone number if one is given, and 6 digits for a Manager; a failed try leaves the link usable', async () => {
     await createTestUser('CASHIER', { phone: '0712345678' });
     const link = await inviteStaff('Rehema', 'MANAGER');
 
-    expect((await accept(link.token, '135790')).errors?.[0]?.extensions?.issues).toEqual([
-      { path: 'phone', message: 'Enter your phone number' },
-    ]);
     expect((await accept(link.token, '1357', '0754111222')).errors?.[0]?.extensions?.issues).toEqual([
       { path: 'pin', message: 'Owners and Managers need a 6-digit PIN' },
     ]);
@@ -121,6 +118,24 @@ describe('join links', () => {
       { path: 'phone', message: 'A user with this phone number already exists.' },
     ]);
     expect((await accept(link.token, '135790', '0754111222')).data?.acceptInvite.user.role).toBe('MANAGER');
+  });
+
+  it('lets staff join with no phone number, but not an Owner, and keeps names apart', async () => {
+    const cashier = await inviteStaff('Juma', 'CASHIER');
+    const joined = await accept(cashier.token, '2468');
+    expect(joined.errors).toBeUndefined();
+    expect(joined.data?.acceptInvite.user).toMatchObject({ name: 'Juma', phone: null });
+
+    const ownerLink = await inviteStaff('Neema', 'OWNER');
+    expect((await accept(ownerLink.token, '135790')).errors?.[0]?.extensions?.issues).toEqual([
+      { path: 'phone', message: 'An Owner needs a phone number: their recovery code goes with it.' },
+    ]);
+    expect((await accept(ownerLink.token, '135790', '0754111222')).errors).toBeUndefined();
+
+    const clash = await execute(INVITE_STAFF, { token: owner.token, variables: { input: { name: 'juma', role: 'CASHIER' } } });
+    expect(clash.errors?.[0]?.extensions?.issues).toEqual([
+      { path: 'name', message: 'juma is already on the team: add something to tell them apart, like a surname.' },
+    ]);
   });
 
   it('lists only links still waiting, newest first', async () => {
@@ -148,8 +163,8 @@ describe('PIN reset links', () => {
     expect(link.invite).toMatchObject({ kind: 'PIN_RESET', name: cashier.user.name, userId: cashier.user.id });
     expect((await accept(link.token, '9753')).data?.acceptInvite.user.id).toBe(cashier.user.id);
 
-    await expect(login({ phone: cashier.user.phone, pin: cashier.pin })).rejects.toThrow();
-    await expect(login({ phone: cashier.user.phone, pin: '9753' })).resolves.toBeDefined();
+    await expect(loginByPhone(cashier.user.phone, cashier.pin)).rejects.toThrow();
+    await expect(loginByPhone(cashier.user.phone, '9753')).resolves.toBeDefined();
     expect(errorCode(await execute('{ me { id } }', { token: cashier.token }))).toBe('UNAUTHENTICATED');
     expect(await AuditLogModel.findOne({ action: 'USER_UPDATED', entityId: cashier.user._id }).lean()).toMatchObject({
       actorName: cashier.user.name,

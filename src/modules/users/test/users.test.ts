@@ -3,9 +3,10 @@ import { useTestDb } from '../../../test/db.ts';
 import { createTestUser, type TestUser } from '../../../test/factories.ts';
 import { errorCode, execute } from '../../../test/graphql.ts';
 import { itEnforcesPermissions } from '../../../test/permissions.ts';
+import { loginByPhone } from '../../../test/login.ts';
 import { login } from '../../auth/service.ts';
 import { AuditLogModel } from '../../audit/model.ts';
-import { UserModel } from '../model.ts';
+import { dropOldPhoneIndex, UserModel } from '../model.ts';
 import { resetOwnerPin } from '../service.ts';
 
 interface UserView {
@@ -19,6 +20,11 @@ interface UserView {
 const USERS = /* GraphQL */ `
   query { users { id name phone role active } }
 `;
+const CREATE = /* GraphQL */ `
+  mutation ($input: CreateUserInput!) {
+    createUser(input: $input) { id name phone role active }
+  }
+`;
 const UPDATE = /* GraphQL */ `
   mutation ($id: ID!, $input: UpdateUserInput!) {
     updateUser(id: $id, input: $input) { id name phone role active }
@@ -29,6 +35,8 @@ const DEACTIVATE = /* GraphQL */ `
     deactivateUser(id: $id) { id active }
   }
 `;
+
+const newCashier = { name: 'Asha', phone: '0712345678', pin: '2468', role: 'CASHIER' };
 
 useTestDb();
 
@@ -43,22 +51,98 @@ describe('staff management', () => {
     return execute<TData>(query, { token: owner.token, variables });
   }
 
-  it('never exposes the PIN hash, and takes no PIN: staff choose their own through a link', async () => {
-    expect(errorCode(await asOwner('query { users { pinHash } }'))).toBe('GRAPHQL_VALIDATION_FAILED');
-    const withPin = await asOwner(UPDATE, { id: owner.user.id, input: { pin: '135790' } });
-    expect(errorCode(withPin)).toBe('BAD_USER_INPUT');
-    expect(errorCode(await asOwner('mutation { createUser(input: {}) { id } }'))).toBe('GRAPHQL_VALIDATION_FAILED');
+  it('lets the Owner create a user who can then log in', async () => {
+    const result = await asOwner(CREATE, { input: newCashier });
+
+    expect(result.errors).toBeUndefined();
+    expect(result.data?.createUser).toMatchObject({
+      name: 'Asha',
+      phone: '+255712345678',
+      role: 'CASHIER',
+      active: true,
+    });
+    await expect(loginByPhone('0712345678', '2468')).resolves.toBeDefined();
+  });
+
+  it('never exposes the PIN hash', async () => {
+    const result = await asOwner('query { users { pinHash } }');
+    expect(errorCode(result)).toBe('GRAPHQL_VALIDATION_FAILED');
   });
 
   it('rejects a phone number that is already used, whatever its format', async () => {
-    await createTestUser('CASHIER', { phone: '0712345678' });
-    const { user } = await createTestUser('CASHIER');
-    const result = await asOwner(UPDATE, { id: user.id, input: { phone: '+255 712 345 678' } });
+    await asOwner(CREATE, { input: newCashier });
+    const result = await asOwner(CREATE, { input: { ...newCashier, name: 'Asha Two', phone: '+255 712 345 678' } });
 
     expect(errorCode(result)).toBe('BAD_USER_INPUT');
     expect(result.errors?.[0]?.extensions?.issues).toEqual([
       { path: 'phone', message: 'A user with this phone number already exists.' },
     ]);
+  });
+
+  it('adds staff with no phone number, as many as needed, who log in by name and PIN', async () => {
+    const first = await asOwner(CREATE, { input: { name: 'Juma', pin: '2468', role: 'CASHIER' } });
+    const second = await asOwner(CREATE, { input: { name: 'Musa', pin: '1357', role: 'PRINT_OPERATOR' } });
+
+    expect(first.errors).toBeUndefined();
+    expect(second.errors).toBeUndefined();
+    expect(first.data?.createUser).toMatchObject({ name: 'Juma', phone: null });
+    const juma = await UserModel.findOne({ name: 'Juma' }).orFail();
+    await expect(login({ userId: juma.id, pin: '2468' })).resolves.toBeDefined();
+  });
+
+  it('needs a phone number for an Owner, their recovery code goes with it', async () => {
+    const issues = (await asOwner(CREATE, { input: { name: 'Second Owner', pin: '135790', role: 'OWNER' } })).errors?.[0]
+      ?.extensions?.issues;
+    expect(issues).toEqual([{ path: 'phone', message: 'An Owner needs a phone number: their recovery code goes with it.' }]);
+
+    const { user } = await createTestUser('MANAGER');
+    await UserModel.updateOne({ _id: user._id }, { phone: null });
+    const promoted = await asOwner(UPDATE, { id: user.id, input: { role: 'OWNER' } });
+    expect(promoted.errors?.[0]?.extensions?.issues).toEqual([
+      { path: 'phone', message: 'An Owner needs a phone number: their recovery code goes with it.' },
+    ]);
+  });
+
+  it("removes a staff member's phone when sent as null, but never an Owner's", async () => {
+    const { user } = await createTestUser('CASHIER');
+    const cleared = await asOwner(UPDATE, { id: user.id, input: { phone: null } });
+    expect(cleared.errors).toBeUndefined();
+    expect((await UserModel.findById(user.id).orFail()).phone).toBeNull();
+    // Left out, it stays as it is.
+    const { user: other } = await createTestUser('CASHIER');
+    await asOwner(UPDATE, { id: other.id, input: { name: 'Renamed' } });
+    expect((await UserModel.findById(other.id).orFail()).phone).toBe(other.phone);
+
+    const { user: owner } = await createTestUser('OWNER');
+    const refused = await asOwner(UPDATE, { id: owner.id, input: { phone: null } });
+    expect(refused.errors?.[0]?.extensions?.issues).toEqual([
+      { path: 'phone', message: 'An Owner needs a phone number: their recovery code goes with it.' },
+    ]);
+    expect((await UserModel.findById(owner.id).orFail()).phone).toBe(owner.phone);
+  });
+
+  it('keeps names apart (case ignored), since staff tap their name to log in', async () => {
+    await asOwner(CREATE, { input: { name: 'Asha', pin: '2468', role: 'CASHIER' } });
+    const clash = await asOwner(CREATE, { input: { name: 'asha', pin: '1357', role: 'CASHIER' } });
+    expect(clash.errors?.[0]?.extensions?.issues).toEqual([
+      { path: 'name', message: 'asha is already on the team: add something to tell them apart, like a surname.' },
+    ]);
+
+    // A deactivated Asha frees the name, but cannot come back while another Asha works here.
+    const asha = await UserModel.findOne({ name: 'Asha' }).orFail();
+    await asOwner(DEACTIVATE, { id: asha.id });
+    expect((await asOwner(CREATE, { input: { name: 'Asha', pin: '1357', role: 'CASHIER' } })).errors).toBeUndefined();
+    expect(errorCode(await asOwner(UPDATE, { id: asha.id, input: { active: true } }))).toBe('BAD_USER_INPUT');
+  });
+
+  it('lists every invalid field', async () => {
+    const result = await asOwner(CREATE, {
+      input: { name: ' ', phone: '12345', pin: '12', role: 'CASHIER' },
+    });
+
+    expect(errorCode(result)).toBe('BAD_USER_INPUT');
+    const issues = result.errors?.[0]?.extensions?.issues as { path: string }[];
+    expect(issues.map((issue) => issue.path).sort()).toEqual(['name', 'phone', 'pin']);
   });
 
   it('lists active staff first, then by name', async () => {
@@ -84,6 +168,28 @@ describe('staff management', () => {
     expect(errorCode(await asOwner(UPDATE, { id: user.id, input: {} }))).toBe('BAD_USER_INPUT');
   });
 
+  it('a new PIN replaces the old one and unlocks the account', async () => {
+    const { user, pin } = await createTestUser('CASHIER');
+    await UserModel.updateOne({ _id: user._id }, { lockedUntil: new Date(Date.now() + 60_000) });
+
+    await asOwner(UPDATE, { id: user.id, input: { pin: '9753' } });
+
+    await expect(loginByPhone(user.phone, pin)).rejects.toThrow('Wrong PIN.');
+    await expect(loginByPhone(user.phone, '9753')).resolves.toBeDefined();
+  });
+
+  it('a new PIN logs the user out of every older session', async () => {
+    const cashier = await createTestUser('CASHIER');
+    const ME = 'query { me { id } }';
+    expect((await execute(ME, { token: cashier.token })).errors).toBeUndefined();
+
+    await asOwner(UPDATE, { id: cashier.user.id, input: { pin: '9753' } });
+
+    expect(errorCode(await execute(ME, { token: cashier.token }))).toBe('UNAUTHENTICATED');
+    const fresh = await loginByPhone(cashier.user.phone, '9753');
+    expect((await execute(ME, { token: fresh.token })).errors).toBeUndefined();
+  });
+
   it('a token from before a deactivation stays dead after reactivation', async () => {
     const cashier = await createTestUser('CASHIER');
 
@@ -105,10 +211,10 @@ describe('staff management', () => {
 
     const deactivated = await asOwner(DEACTIVATE, { id: cashier.user.id });
     expect(deactivated.data?.deactivateUser).toMatchObject({ active: false });
-    await expect(login({ phone: cashier.user.phone, pin: cashier.pin })).rejects.toThrow();
+    await expect(loginByPhone(cashier.user.phone, cashier.pin)).rejects.toThrow();
 
     await asOwner(UPDATE, { id: cashier.user.id, input: { active: true } });
-    await expect(login({ phone: cashier.user.phone, pin: cashier.pin })).resolves.toBeDefined();
+    await expect(loginByPhone(cashier.user.phone, cashier.pin)).resolves.toBeDefined();
   });
 
   it('stops the Owner from deactivating themselves', async () => {
@@ -145,6 +251,7 @@ describe('staff management permissions', () => {
   const unknownId = '0123456789abcdef01234567';
   itEnforcesPermissions([
     { permission: 'users', query: USERS },
+    { permission: 'createUser', query: CREATE, variables: { input: newCashier } },
     { permission: 'updateUser', query: UPDATE, variables: { id: unknownId, input: { name: 'X' } } },
     { permission: 'deactivateUser', query: DEACTIVATE, variables: { id: unknownId } },
   ]);
@@ -160,15 +267,20 @@ describe('PIN rule for new and changed PINs', () => {
     expect((await createTestUser(role, { pin: '123456' })).user.pinLength).toBe(6);
   });
 
-  it('makes a Cashier on 4 digits a Manager, who then must choose 6 digits before anything else', async () => {
+  it('makes a Cashier on 4 digits a Manager (reminded to choose 6), and never gives a Manager 4 digits', async () => {
     const owner = await createTestUser('OWNER');
     const cashier = await createTestUser('CASHIER', { pin: '1234' });
+    const { user } = cashier;
 
-    const promoted = await execute(UPDATE, { token: owner.token, variables: { id: cashier.user.id, input: { role: 'MANAGER' } } });
+    const promoted = await execute(UPDATE, { token: owner.token, variables: { id: user.id, input: { role: 'MANAGER' } } });
     expect(promoted.errors).toBeUndefined();
     const me = await execute<{ me: { mustChangePin: boolean } }>('{ me { mustChangePin } }', { token: cashier.token });
     expect(me.data?.me.mustChangePin).toBe(true);
-    expect(errorCode(await execute('{ products { id } }', { token: cashier.token }))).toBe('PIN_CHANGE_REQUIRED');
+    const withPin = await execute(UPDATE, { token: owner.token, variables: { id: user.id, input: { role: 'MANAGER', pin: '135790' } } });
+    expect(withPin.errors).toBeUndefined();
+
+    const shortPin = await execute(UPDATE, { token: owner.token, variables: { id: user.id, input: { pin: '1357' } } });
+    expect(shortPin.errors?.[0]?.extensions?.issues).toEqual([{ path: 'pin', message: 'Owners and Managers need a 6-digit PIN' }]);
   });
 });
 
@@ -181,8 +293,8 @@ describe('resetOwnerPin (yarn reset-pin)', () => {
 
     expect(name).toBe(owner.user.name);
     expect(pin).toMatch(/^\d{6}$/);
-    await expect(login({ phone: '0754000000', pin: '654321' })).rejects.toThrow();
-    expect((await login({ phone: '0754000000', pin })).user.id).toBe(owner.user.id);
+    await expect(loginByPhone('0754000000', '654321')).rejects.toThrow();
+    expect((await loginByPhone('0754000000', pin)).user.id).toBe(owner.user.id);
     expect(errorCode(await execute('{ me { id } }', { token: owner.token }))).toBe('UNAUTHENTICATED');
     expect(await AuditLogModel.findOne({ action: 'USER_UPDATED', entityId: owner.user._id }).lean()).toMatchObject({
       actorName: owner.user.name,
@@ -194,5 +306,21 @@ describe('resetOwnerPin (yarn reset-pin)', () => {
     await createTestUser('CASHIER', { phone: '0712345678' });
     await expect(resetOwnerPin('0712345678')).rejects.toThrow('No active Owner has this phone number.');
     await expect(resetOwnerPin('0799999999')).rejects.toThrow('No active Owner has this phone number.');
+  });
+});
+
+describe('dropOldPhoneIndex (start-up)', () => {
+  it('replaces the old phone index, which allowed only one account without a phone', async () => {
+    await createTestUser('OWNER');
+    await UserModel.collection.dropIndex('phone_unique_when_set');
+    await UserModel.collection.createIndex({ phone: 1 }, { unique: true, name: 'phone_1' });
+
+    await dropOldPhoneIndex();
+
+    const names = (await UserModel.collection.indexes()).map((index) => index.name);
+    expect(names).toContain('phone_unique_when_set');
+    expect(names).not.toContain('phone_1');
+    await UserModel.create([{ name: 'A', role: 'CASHIER', pinHash: 'x' }, { name: 'B', role: 'CASHIER', pinHash: 'x' }]);
+    await expect(dropOldPhoneIndex()).resolves.toBeUndefined();
   });
 });

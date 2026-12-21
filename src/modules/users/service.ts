@@ -23,23 +23,30 @@ function sixDigitsFor(role: Role, pin: string, context: z.RefinementCtx): void {
 /** The first Owner's account, at sign-up. */
 export const ownerAccountSchema = newAccountSchema.superRefine(({ pin }, context) => sixDigitsFor('OWNER', pin, context));
 
+export const OWNER_NEEDS_PHONE = 'An Owner needs a phone number: their recovery code goes with it.';
+
+/** Staff need no phone (they tap their name to log in); Owners do. */
 const createUserSchema = newAccountSchema
-  .extend({ role: z.enum(ROLES) })
-  .superRefine(({ role, pin }, context) => sixDigitsFor(role, pin, context));
+  .extend({ phone: tzPhoneSchema.nullish(), role: z.enum(ROLES) })
+  .superRefine(({ role, pin, phone }, context) => {
+    sixDigitsFor(role, pin, context);
+    if (role === 'OWNER' && !phone) context.addIssue({ code: 'custom', path: ['phone'], message: OWNER_NEEDS_PHONE });
+  });
 
 const updateUserSchema = z
   .object({
     name: nameSchema.nullish(),
+    // Left out: unchanged. null: removed (staff only; an Owner keeps theirs).
     phone: tzPhoneSchema.nullish(),
     pin: pinSchema.nullish(),
     role: z.enum(ROLES).nullish(),
     active: z.boolean().nullish(),
   })
-  .refine(hasChanges, 'nothing to update');
+  .refine((input) => hasChanges(input) || input.phone === null, 'nothing to update');
 
 interface NewUser {
   name: string;
-  phone: string;
+  phone: string | null;
   role: Role;
   pinHash: string;
   pinLength: number;
@@ -51,20 +58,32 @@ export function listUsers(): Promise<UserDoc[]> {
 }
 
 /**
- * Creates an account with a known PIN. Not in the API (staff join through links); used by the demo data and tests.
+ * The Owner adds someone with a PIN they choose (the other way is an invite link, where the person picks their own).
  * `actor` null records the new user as creating their own account.
  */
 export async function createUser(actor: UserDoc | null, input: unknown): Promise<UserDoc> {
-  const { pin, ...data } = parseInput(createUserSchema, input);
+  const { pin, phone, ...data } = parseInput(createUserSchema, input);
   const pinHash = await hashPin(pin);
-  return writeUser((session) => insertUser({ ...data, pinHash, pinLength: pin.length }, actor, session));
+  return writeUser((session) => insertUser({ ...data, phone: phone ?? null, pinHash, pinLength: pin.length }, actor, session));
 }
 
 /**
- * Saves a new user and its USER_CREATED audit entry in the caller's transaction. With `actor` null,
- * the new user is recorded as the actor (they created their own account).
+ * Staff log in by tapping their name, so no two active accounts may share one (case ignored). `exceptId` is the
+ * account being changed.
+ */
+export async function requireNameFree(name: string, exceptId: string | null, session?: ClientSession): Promise<void> {
+  const taken = await UserModel.exists({ name, active: true, ...(exceptId ? { _id: { $ne: exceptId } } : {}) })
+    .collation({ locale: 'en', strength: 2 })
+    .session(session ?? null);
+  if (taken) throw fieldError('name', `${name} is already on the team: add something to tell them apart, like a surname.`);
+}
+
+/**
+ * Saves a new user and its USER_CREATED audit entry in the caller's transaction, once no active account has the
+ * name. With `actor` null, the new user is recorded as the actor (they created their own account).
  */
 export async function insertUser(data: NewUser, actor: UserDoc | null, session: ClientSession): Promise<UserDoc> {
+  await requireNameFree(data.name, null, session);
   const [user] = await UserModel.create([data], { session });
   if (!user) throw new Error('User was not created.');
   await recordAudit(
@@ -105,9 +124,14 @@ async function applyUserChanges(
   return writeUser(async (session) => {
     const user = await findUser(id, session);
 
-    // Promotion on a 4-digit PIN is fine: mustChangePin asks for 6 digits at their next login.
+    // Promotion on a 4-digit PIN is allowed: the app reminds them to choose 6 digits (mustChangePin).
     const role = changes.role ?? user.role;
     if (changes.pin != null && needsSixDigits(role) && changes.pin.length !== 6) throw fieldError('pin', SIX_DIGITS_NEEDED);
+    const phone = changes.phone === undefined ? user.phone : changes.phone;
+    if (role === 'OWNER' && !phone) throw fieldError('phone', OWNER_NEEDS_PHONE);
+    const name = changes.name ?? user.name;
+    const active = changes.active ?? user.active;
+    if (active && (name !== user.name || !user.active)) await requireNameFree(name, user.id, session);
 
     if (changes.active === false && user.id === actor.id) {
       throw fieldError('active', 'You cannot deactivate your own account.');
@@ -125,7 +149,7 @@ async function applyUserChanges(
 
     const audited = auditChanges([
       ['name', user.name, changes.name ?? user.name],
-      ['phone', user.phone, changes.phone ?? user.phone],
+      ['phone', user.phone, phone],
       ['role', user.role, changes.role ?? user.role],
       ['active', user.active, changes.active ?? user.active],
       // Never the PIN or its hash: only the fact that it changed.
@@ -134,7 +158,7 @@ async function applyUserChanges(
     if (audited.length === 0) return user;
 
     if (changes.name != null) user.name = changes.name;
-    if (changes.phone != null) user.phone = changes.phone;
+    user.phone = phone;
     if (changes.role != null) user.role = changes.role;
     if (changes.active != null) user.active = changes.active;
     if (pinHash && changes.pin) {
@@ -190,7 +214,7 @@ const resetPinSchema = z.object({ phone: tzPhoneSchema });
 /**
  * The way back in for an Owner who forgot their PIN, run on the server (`yarn reset-pin <phone>`), since only an Owner
  * can reset PINs in the app. Sets a random 6-digit PIN, unlocks the account and logs it out everywhere, like any PIN
- * change, recorded in the audit log as the Owner's own change. The Owner then picks their own PIN on the Staff page.
+ * change, recorded in the audit log as the Owner's own change. The Owner then picks their own PIN on the Settings page.
  */
 export async function resetOwnerPin(phone: string): Promise<{ name: string; pin: string }> {
   const parsed = parseInput(resetPinSchema, { phone });

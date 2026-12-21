@@ -13,7 +13,7 @@ import { tzPhoneSchema } from '../../shared/schemas/phone.ts';
 import { needsSixDigits, pinSchema, SIX_DIGITS_NEEDED } from '../../shared/schemas/pin.ts';
 import type { LoginResult } from '../auth/service.ts';
 import { UserModel, type UserDoc } from '../users/model.ts';
-import { insertUser, writeUser } from '../users/service.ts';
+import { insertUser, OWNER_NEEDS_PHONE, requireNameFree, writeUser } from '../users/service.ts';
 import { InviteModel, type InviteDoc, type InviteKind } from './model.ts';
 
 /** How long a link works. */
@@ -40,9 +40,11 @@ export function listPendingInvites(): Promise<InviteDoc[]> {
 
 const inviteStaffSchema = z.object({ name: nameSchema, role: z.enum(ROLES) });
 
-/** A link for someone new: they type their own phone number and PIN. */
-export function inviteStaff(actor: UserDoc, input: unknown): Promise<CreatedLink> {
+/** A link for someone new: they choose their own PIN (and give a phone number if they like; Owners must). */
+export async function inviteStaff(actor: UserDoc, input: unknown): Promise<CreatedLink> {
   const { name, role } = parseInput(inviteStaffSchema, input);
+  // Checked again when they join, in case someone with the name is added meanwhile.
+  await requireNameFree(name, null);
   return createLink(actor, { kind: 'JOIN', name, role, userId: null });
 }
 
@@ -116,7 +118,7 @@ const acceptSchema = z.object({ token: z.string().min(1).max(100), phone: tzPhon
 export async function acceptInvite(input: unknown): Promise<LoginResult> {
   const { token, phone, pin } = parseInput(acceptSchema, input);
   const invite = await pendingInvite(token);
-  if (invite.kind === 'JOIN' && !phone) throw fieldError('phone', 'Enter your phone number');
+  if (invite.kind === 'JOIN' && invite.role === 'OWNER' && !phone) throw fieldError('phone', OWNER_NEEDS_PHONE);
   if (needsSixDigits(invite.role) && pin.length !== 6) throw fieldError('pin', SIX_DIGITS_NEEDED);
   const pinHash = await hashPin(pin);
 
@@ -125,14 +127,14 @@ export async function acceptInvite(input: unknown): Promise<LoginResult> {
     // Claimed while still waiting, so a link works once even when it is opened twice at the same moment.
     const claimed = await InviteModel.updateOne({ _id: invite._id, ...pending() }, { usedAt: new Date() }, { session });
     if (claimed.modifiedCount === 0) throw appError(ErrorCode.NOT_FOUND, LINK_GONE);
-    return invite.kind === 'JOIN' && phone
-      ? join(invite, phone, pinHash, pin.length, session)
+    return invite.kind === 'JOIN'
+      ? join(invite, phone ?? null, pinHash, pin.length, session)
       : resetPin(invite, pinHash, pin.length, session);
   });
   return { ...signToken(user), user };
 }
 
-async function join(invite: InviteDoc, phone: string, pinHash: string, pinLength: number, session: ClientSession): Promise<UserDoc> {
+async function join(invite: InviteDoc, phone: string | null, pinHash: string, pinLength: number, session: ClientSession): Promise<UserDoc> {
   // The audit log shows the Owner who sent the link as the one who added them.
   const inviter = await UserModel.findById(invite.createdBy).session(session);
   return insertUser({ name: invite.name, phone, role: invite.role, pinHash, pinLength }, inviter, session);

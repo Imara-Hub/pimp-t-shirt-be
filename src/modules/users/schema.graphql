@@ -9,11 +9,11 @@ enum Role {
 type User {
   id: ID!
   name: String!
-  "Normalised to +255XXXXXXXXX."
-  phone: String!
+  "Normalised to +255XXXXXXXXX. Owners always have one; staff may not."
+  phone: String
   role: Role!
   active: Boolean!
-  "True for an Owner or Manager still on a 4-digit PIN: they must choose a 6-digit one (changeMyPin) before anything else."
+  "True for an Owner or Manager still on a 4-digit PIN: the app reminds them to choose a 6-digit one (changeMyPin). Nothing is blocked."
   mustChangePin: Boolean!
   "True once an Owner has a recovery code to get back in with if they forget their PIN."
   hasRecoveryCode: Boolean!
@@ -29,10 +29,21 @@ type StaffSales {
   total: Money!
 }
 
-"Only the fields you send are changed. PINs are never set here: staff choose their own through a link (pinResetLink). Someone made a Manager or Owner while on a 4-digit PIN chooses 6 digits at their next login."
+input CreateUserInput {
+  "Staff log in by tapping their name, so no two active accounts share one."
+  name: String!
+  "Tanzanian mobile number, e.g. 0712345678. Needed for Owners only."
+  phone: String
+  "4 or 6 digits; 6 for Owners and Managers."
+  pin: String!
+  role: Role!
+}
+
+"Only the fields you send are changed; send phone as null to remove a staff member's number (an Owner must keep one). Setting a new PIN (or pinResetLink, for one they choose) also unlocks the account and logs the user out of every device. Owners and Managers need a 6-digit PIN; someone made one while on 4 digits is reminded to choose 6."
 input UpdateUserInput {
   name: String
   phone: String
+  pin: String
   role: Role
   active: Boolean
 }
@@ -43,6 +54,8 @@ type Query {
 }
 
 type Mutation {
+  "Owner only. Adds someone with a PIN the Owner chooses; inviteStaff instead sends a link so they choose their own."
+  createUser(input: CreateUserInput!): User!
   "Owner only."
   updateUser(id: ID!, input: UpdateUserInput!): User!
   "Owner only. The user can no longer log in; their current token stops working at once."

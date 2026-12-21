@@ -1,13 +1,15 @@
 import { requirePermission } from '../../graphql/guards.ts';
 import { clearSessionCookie, setSessionCookie } from '../../lib/session/cookie.ts';
 import type { Resolvers } from '../../types/graphql.ts';
-import { changeMyPin, loginFrom, logout, makeRecoveryCode, needsSetup, recoverOwnerPinFrom, signUpOwner } from './service.ts';
+import { changeMyPin, loginFrom, loginNames, logout, makeRecoveryCode, needsSetup, recoverOwnerPinFrom, signUpOwner } from './service.ts';
 
 export const authResolvers: Resolvers = {
   Query: {
     me: (_parent, _args, ctx) => requirePermission(ctx, 'me'),
     // Public: the app asks before anyone can log in.
     setupStatus: async () => ({ needsSetup: await needsSetup() }),
+    // Public: the login page lists names to tap.
+    loginNames: () => loginNames(),
   },
   Mutation: {
     // Public on purpose: this is how a browser gets its login cookie.

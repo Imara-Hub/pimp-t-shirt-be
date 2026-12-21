@@ -21,7 +21,9 @@ export const PERMISSIONS = {
   users: ['OWNER'],
   /** How much each person sold this month, shown on the Staff page. */
   staffSales: ['OWNER'],
-  /** Staff join, and choose new PINs, through one-time links the Owner sends. */
+  /** The Owner adds someone with a PIN they choose... */
+  createUser: ['OWNER'],
+  /** ...or sends a one-time link so they choose their own (also for new PINs). */
   invites: ['OWNER'],
   inviteStaff: ['OWNER'],
   pinResetLink: ['OWNER'],
