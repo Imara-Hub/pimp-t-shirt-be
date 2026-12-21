@@ -1,0 +1,31 @@
+# Render Blueprint: the API. In Render: New → Blueprint → this repo.
+# Values marked `sync: false` are asked for when the Blueprint is first applied; they are never kept in git.
+services:
+  - type: web
+    name: pimp-be
+    runtime: node
+    # Free web services sleep when idle (the first sale after a quiet spell would wait ~1 minute): use a paid plan.
+    plan: starter
+    # The Render region closest to Tanzania. Put the MongoDB Atlas cluster and the Vercel functions nearby too.
+    region: frankfurt
+    branch: main
+    # Node 26 (from .nvmrc) no longer ships corepack, which runs the Yarn version in package.json.
+    buildCommand: npx --yes corepack yarn install --immutable
+    startCommand: node src/server.ts
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Vercel's proxy, then Render's: see TRUST_PROXY in the README.
+      - key: TRUST_PROXY
+        value: '2'
+      - key: JWT_SECRET
+        generateValue: true
+      - key: MONGODB_URI
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false

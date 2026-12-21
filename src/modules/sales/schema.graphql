@@ -1,0 +1,121 @@
+enum SaleStatus {
+  COMPLETED
+  REFUNDED
+}
+
+"A line as it was sold. Names and prices are kept as they were then, even if the catalogue changes later."
+type SaleLine {
+  sku: String!
+  productName: String!
+  colour: String!
+  size: Size!
+  quantity: Int!
+  unitPrice: Money!
+  "unitPrice × quantity."
+  lineTotal: Money!
+  "What one shirt cost the shop then. Owner and Manager only; null for others."
+  costAtSale: Money
+}
+
+type Payment {
+  method: PaymentMethod!
+  amount: Money!
+  "Mobile money or bank transaction id. Always null for cash."
+  reference: String
+}
+
+type SaleRefund {
+  reason: String!
+  actorName: String!
+  refundedAt: DateTime!
+}
+
+"Shirts sold off the shelf at the till."
+type Sale {
+  id: ID!
+  "S-000001, S-000002…"
+  number: String!
+  status: SaleStatus!
+  cashierName: String!
+  customer: Customer
+  lines: [SaleLine!]!
+  payments: [Payment!]!
+  total: Money!
+  "Set once the sale is refunded."
+  refund: SaleRefund
+  createdAt: DateTime!
+}
+
+type SalePage {
+  items: [Sale!]!
+  "How many match, over every page."
+  total: Int!
+}
+
+"What the sales matching a filter add up to, refunded ones apart."
+type SalesSummary {
+  "Sales that were not refunded."
+  completedCount: Int!
+  "What they took."
+  completedTotal: Money!
+  "Shirts in them."
+  shirtsSold: Int!
+  refundedCount: Int!
+  "What the refunded sales had taken, all paid back."
+  refundedTotal: Money!
+}
+
+input SaleLineInput {
+  variantId: ID!
+  quantity: Int!
+}
+
+input PaymentInput {
+  method: PaymentMethod!
+  amount: Money!
+  "Transaction id for mobile money or bank; ignored for cash. Up to 40 characters."
+  reference: String
+}
+
+input CreateSaleInput {
+  "A new random id (e.g. a UUID) for each sale the till sends. Sending it again returns the same sale instead of selling twice."
+  clientRequestId: String!
+  lines: [SaleLineInput!]!
+  "Must add up exactly to the total. Split across methods as the customer paid."
+  payments: [PaymentInput!]!
+  customerId: ID
+}
+
+input RefundSaleInput {
+  "Why, 3 to 200 characters."
+  reason: String!
+}
+
+input SaleFilter {
+  shiftId: ID
+  "Owner and Manager only; a Cashier always sees their own."
+  cashierId: ID
+  status: SaleStatus
+  "From this moment (inclusive)."
+  from: DateTime
+  "Up to this moment (exclusive)."
+  to: DateTime
+  "Part of the sale number, or the customer's name or phone however it is typed."
+  search: String
+}
+
+type Query {
+  "Newest first. Owner and Manager see every sale; a Cashier sees their own."
+  sales(filter: SaleFilter, first: Int! = 50, offset: Int! = 0): SalePage!
+  "The sales that `sales` would list with the same filter, added up over every page."
+  salesSummary(filter: SaleFilter): SalesSummary!
+  "Owner and Manager: any sale. Cashier: their own."
+  sale(id: ID!): Sale!
+}
+
+type Mutation {
+  "Cashier, through your shift for today. Prices come from the catalogue; INSUFFICIENT_STOCK if a shirt ran out."
+  createSale(input: CreateSaleInput!): Sale!
+  "Owner and Manager. Whole sale: stock goes back and the money is paid by the same methods out of the drawer of the cashier who sold it, if their shift for today is open."
+  refundSale(id: ID!, input: RefundSaleInput!): Sale!
+}

@@ -1,0 +1,77 @@
+enum ProductType {
+  ROUND_NECK
+  POLO
+  V_NECK
+}
+
+enum PrintSize {
+  A6
+  A5
+  A4
+  A3
+}
+
+"A plain t-shirt the shop sells. Every size and colour sells at the same price. Amounts are TZS."
+type Product {
+  id: ID!
+  name: String!
+  type: ProductType!
+  "Generated, e.g. RN1. Starts the SKU of each size and colour."
+  code: String!
+  "Selling price per shirt."
+  price: Money!
+  "What one shirt costs the shop. Owner and Manager only; null for other roles."
+  cost: Money
+  "Stock at or below this shows as low."
+  lowStockLevel: Int!
+  active: Boolean!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+input CreateProductInput {
+  name: String!
+  type: ProductType!
+  price: Money!
+  cost: Money!
+  lowStockLevel: Int!
+}
+
+"Only the fields you send are changed. The type cannot change, because the code is built from it."
+input UpdateProductInput {
+  name: String
+  price: Money
+  cost: Money
+  lowStockLevel: Int
+  active: Boolean
+}
+
+"Fixed fees, in TZS. Both are 0 until set."
+type PricingSettings {
+  "Added once to every print order."
+  designFee: Money!
+  "Added once to a rush print order."
+  rushFee: Money!
+}
+
+"Only the fees you send are changed."
+input UpdatePricingSettingsInput {
+  designFee: Money
+  rushFee: Money
+}
+
+type Query {
+  "Products by name, active only unless includeInactive. `search` matches the name or code."
+  products(search: String, type: ProductType, includeInactive: Boolean = false): [Product!]!
+  product(id: ID!): Product!
+  pricingSettings: PricingSettings!
+}
+
+type Mutation {
+  "Owner or Manager."
+  createProduct(input: CreateProductInput!): Product!
+  "Owner or Manager. Set `active: false` to stop selling a product; it is never deleted."
+  updateProduct(id: ID!, input: UpdateProductInput!): Product!
+  "Owner or Manager."
+  updatePricingSettings(input: UpdatePricingSettingsInput!): PricingSettings!
+}

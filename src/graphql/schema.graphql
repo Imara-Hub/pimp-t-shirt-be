@@ -1,0 +1,5 @@
+"ISO-8601 date-time string, e.g. 2026-12-15T09:30:00.000Z"
+scalar DateTime
+
+"Whole TZS, e.g. 15000. Holds totals far beyond Int's 2.1 billion."
+scalar Money

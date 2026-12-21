@@ -1,0 +1,72 @@
+input LoginInput {
+  "The account tapped on the login page (from loginNames)."
+  userId: ID!
+  pin: String!
+}
+
+"Someone who can log in, as the login page lists them: the name only."
+type LoginName {
+  id: ID!
+  name: String!
+}
+
+input SignUpOwnerInput {
+  name: String!
+  "Tanzanian mobile number, e.g. 0712345678."
+  phone: String!
+  "6 digits: the Owner can see and change everything."
+  pin: String!
+}
+
+type SetupStatus {
+  "True until the first account exists: show sign-up instead of login."
+  needsSetup: Boolean!
+}
+
+input RecoverOwnerPinInput {
+  "Tanzanian mobile number, e.g. 0712345678."
+  phone: String!
+  "As written down, e.g. 7K3M-Q9TD-2XHC-WP4R; case, spaces and dashes do not matter."
+  recoveryCode: String!
+  "6 digits."
+  newPin: String!
+}
+
+input ChangeMyPinInput {
+  currentPin: String!
+  "4 or 6 digits; 6 for Owners and Managers."
+  newPin: String!
+}
+
+"The login itself is set as an HttpOnly cookie, never handed to the page."
+type AuthPayload {
+  "When the login ends (12 hours after it starts)."
+  expiresAt: DateTime!
+  user: User!
+  "Only from signUpOwner and recoverOwnerPin: the Owner's new recovery code. Shown once; only a hash is kept."
+  recoveryCode: String
+}
+
+type Query {
+  "The logged-in user."
+  me: User!
+  "Public."
+  setupStatus: SetupStatus!
+  "Public: the active accounts' names, A to Z, for the login page. No phone or role."
+  loginNames: [LoginName!]!
+}
+
+type Mutation {
+  "Public. 5 wrong PINs in a row lock the account: 15 minutes, then 1 hour, then 24 hours."
+  login(input: LoginInput!): AuthPayload!
+  "Ends every session of the logged-in user, on every device, and clears the login cookie. Safe to call when logged out."
+  logout: Boolean!
+  "The logged-in user's new PIN, given the current one. Ends their other sessions; this one carries on."
+  changeMyPin(input: ChangeMyPinInput!): AuthPayload!
+  "Public, and works only once: creates the first Owner while the shop has no accounts, and logs them in, with a recovery code."
+  signUpOwner(input: SignUpOwnerInput!): AuthPayload!
+  "Public. An Owner who forgot their PIN sets a new one with their recovery code, even while locked, and is logged in. The code is used up: a new one comes back. Every other session ends."
+  recoverOwnerPin(input: RecoverOwnerPinInput!): AuthPayload!
+  "Owner. A new recovery code, given the PIN; the old code stops working."
+  newRecoveryCode(pin: String!): String!
+}

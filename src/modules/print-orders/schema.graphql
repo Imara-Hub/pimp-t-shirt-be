@@ -1,0 +1,309 @@
+enum PrintPosition {
+  FRONT
+  BACK
+  SLEEVE
+}
+
+enum PrintOrderStatus {
+  OPEN
+  COLLECTED
+  CANCELLED
+}
+
+"Where an order is in the workshop, in order."
+enum PrintStage {
+  WAITING
+  PRINTING
+  QUALITY_CHECK
+  READY
+}
+
+enum PrintLineKind {
+  "Plain shirts of one size."
+  SHIRT
+  "The DTF sheets (57 × 100 cm) the order's designs are printed on; quantity is the number of sheets."
+  DTF_SHEETS
+  DESIGN_FEE
+  RUSH_FEE
+}
+
+type PrintPlacement {
+  position: PrintPosition!
+  printSize: PrintSize!
+}
+
+"A priced line, kept as it was when ordered."
+type PrintOrderLine {
+  kind: PrintLineKind!
+  "SHIRT lines only."
+  size: Size
+  "SHIRT lines only, once the order is taken."
+  sku: String
+  quantity: Int!
+  "For a SHIRT line the shirt; for DTF_SHEETS one sheet."
+  unitPrice: Money!
+  "unitPrice × quantity."
+  lineTotal: Money!
+  "What one costs the shop. Owner and Manager only; null for others."
+  costAtSale: Money
+}
+
+type OrderPayment {
+  method: PaymentMethod!
+  amount: Money!
+  "Mobile money or bank transaction id. Always null for cash."
+  reference: String
+  cashierName: String!
+  paidAt: DateTime!
+}
+
+type PrintOrderCancellation {
+  reason: String!
+  actorName: String!
+  "Paid back, by method. Empty when nothing had been paid."
+  refunds: [Payment!]!
+  cancelledAt: DateTime!
+}
+
+type PrintStageEvent {
+  stage: PrintStage!
+  "Why, when given; always given when a quality check failed."
+  note: String
+  actorName: String!
+  at: DateTime!
+}
+
+"Shirts ruined in printing: written off and replaced from the shelf."
+type Misprint {
+  size: Size!
+  sku: String!
+  quantity: Int!
+  reason: String!
+  "What the ruined shirts cost the shop. Owner and Manager only; null for others."
+  wasteCost: Money
+  actorName: String!
+  at: DateTime!
+}
+
+type PrintSizeQuantity {
+  size: Size!
+  quantity: Int!
+}
+
+"A print order as the workshop sees it: what to print and for whom, with no prices. The id is the order's."
+type PrintJob {
+  id: ID!
+  number: String!
+  customerName: String!
+  productName: String!
+  colour: String!
+  sizes: [PrintSizeQuantity!]!
+  shirtCount: Int!
+  placements: [PrintPlacement!]!
+  "DTF sheets to print. 0 for orders taken before printing was priced by the sheet."
+  sheets: Int!
+  designUrl: String
+  notes: String
+  dueDate: DateTime!
+  rush: Boolean!
+  stage: PrintStage!
+  "Past the due date and not ready yet."
+  overdue: Boolean!
+  "Every stage it entered, oldest first."
+  history: [PrintStageEvent!]!
+  misprints: [Misprint!]!
+}
+
+"Shirts from stock printed with the customer's design. Paid with a deposit up front and the balance later."
+type PrintOrder {
+  id: ID!
+  "P-000001, P-000002…"
+  number: String!
+  status: PrintOrderStatus!
+  customer: Customer!
+  productName: String!
+  colour: String!
+  placements: [PrintPlacement!]!
+  designUrl: String
+  notes: String
+  dueDate: DateTime!
+  rush: Boolean!
+  "Share of the total due up front, 0–100."
+  depositPercent: Int!
+  depositDue: Money!
+  lines: [PrintOrderLine!]!
+  "Number of shirts."
+  shirtCount: Int!
+  total: Money!
+  paid: Money!
+  "total − paid."
+  balance: Money!
+  payments: [OrderPayment!]!
+  stage: PrintStage!
+  "Past the due date and not ready yet."
+  overdue: Boolean!
+  "When the job last became ready."
+  readyAt: DateTime
+  "Ready for more than 14 days and not picked up."
+  uncollected: Boolean!
+  "Set once handed over."
+  collected: PrintOrderCollection
+  "Set once cancelled."
+  cancellation: PrintOrderCancellation
+  createdByName: String!
+  createdAt: DateTime!
+}
+
+"Open print orders now."
+type PrintOrderSummary {
+  openCount: Int!
+  "Printed and checked, waiting for the customer."
+  readyCount: Int!
+  "Past their due time and not ready yet."
+  lateCount: Int!
+  "Open orders that still owe money, and how much in all."
+  owingCount: Int!
+  owingTotal: Money!
+}
+
+type PrintOrderPage {
+  items: [PrintOrder!]!
+  "How many match, over every page."
+  total: Int!
+}
+
+"The price an order would have. Nothing is saved."
+type PrintOrderQuote {
+  lines: [PrintOrderLine!]!
+  total: Money!
+  depositDue: Money!
+}
+
+input PrintSizeQuantityInput {
+  size: Size!
+  quantity: Int!
+}
+
+input PrintPlacementInput {
+  position: PrintPosition!
+  printSize: PrintSize!
+}
+
+input PrintOrderQuoteInput {
+  productId: ID!
+  "Each size once."
+  sizes: [PrintSizeQuantityInput!]!
+  "Each position once. Tells the workshop where the designs go; does not change the price."
+  placements: [PrintPlacementInput!]!
+  "Whole DTF sheets (57 × 100 cm) the designs fill, at TZS 15,000 each."
+  sheets: Int!
+  rush: Boolean! = false
+  "Share of the total taken up front: 50 unless agreed otherwise with the customer."
+  depositPercent: Int! = 50
+}
+
+input CreatePrintOrderInput {
+  "A new random id (e.g. a UUID) per order. Sending it again returns the same order."
+  clientRequestId: String!
+  customerId: ID!
+  productId: ID!
+  "A colour this product is stocked in."
+  colour: String!
+  sizes: [PrintSizeQuantityInput!]!
+  placements: [PrintPlacementInput!]!
+  "Whole DTF sheets (57 × 100 cm) the designs fill, at TZS 15,000 each."
+  sheets: Int!
+  "Link to the design file, http or https."
+  designUrl: String
+  notes: String
+  "Must be in the future."
+  dueDate: DateTime!
+  rush: Boolean! = false
+  depositPercent: Int! = 50
+  "At least the deposit, at most the total. May be empty when no deposit is due."
+  payments: [PaymentInput!]!
+}
+
+input AddPrintOrderPaymentInput {
+  "A new id per payment, the same on every retry of it, so a retried request is not paid twice."
+  clientRequestId: String!
+  "Together at most the balance."
+  payments: [PaymentInput!]!
+}
+
+input CancelPrintOrderInput {
+  "Why, 3 to 200 characters."
+  reason: String!
+}
+
+input PrintOrderFilter {
+  status: PrintOrderStatus
+  customerId: ID
+  "Only orders with a balance left."
+  unpaidOnly: Boolean
+  stage: PrintStage
+  "Only open orders ready for more than 14 days."
+  uncollectedOnly: Boolean
+  from: DateTime
+  to: DateTime
+}
+
+type PrintOrderCollection {
+  actorName: String!
+  at: DateTime!
+}
+
+input CollectPrintOrderInput {
+  "The balance, if any is left; leave empty when it is paid."
+  payments: [PaymentInput!]
+}
+
+input MovePrintJobInput {
+  "Forward one stage, or from QUALITY_CHECK back to PRINTING (then a note is required)."
+  stage: PrintStage!
+  note: String
+}
+
+input LogSpoilageInput {
+  size: Size!
+  "At most the order's shirts of that size."
+  quantity: Int!
+  "What went wrong, 3 to 200 characters."
+  reason: String!
+}
+
+input PrintJobFilter {
+  stage: PrintStage
+  overdueOnly: Boolean
+}
+
+extend type Customer {
+  "Still to pay on their open print orders."
+  balanceOwed: Money!
+}
+
+type Query {
+  quotePrintOrder(input: PrintOrderQuoteInput!): PrintOrderQuote!
+  "Newest first."
+  printOrders(filter: PrintOrderFilter, first: Int! = 50, offset: Int! = 0): PrintOrderPage!
+  "Owner, Manager and Cashier."
+  printOrderSummary: PrintOrderSummary!
+  printOrder(id: ID!): PrintOrder!
+  "Open orders for the workshop: rush first, then the earliest due."
+  printJobs(filter: PrintJobFilter): [PrintJob!]!
+  printJob(id: ID!): PrintJob!
+}
+
+type Mutation {
+  "Reserves the shirts (INSUFFICIENT_STOCK if short). Cashier; payments go through your shift for today."
+  createPrintOrder(input: CreatePrintOrderInput!): PrintOrder!
+  "Cashier: pays toward the balance through your shift for today."
+  addPrintOrderPayment(id: ID!, input: AddPrintOrderPaymentInput!): PrintOrder!
+  "Owner and Manager, while the job is still WAITING. Frees the shirts and pays everything back out of the drawer of the cashier who took the last payment, if their shift for today is open."
+  cancelPrintOrder(id: ID!, input: CancelPrintOrderInput!): PrintOrder!
+  "Hands a READY order over. Whatever is left to pay must be paid here or before; the shirts leave the shelf as sold."
+  collectPrintOrder(id: ID!, input: CollectPrintOrderInput): PrintOrder!
+  movePrintJob(id: ID!, input: MovePrintJobInput!): PrintJob!
+  "While printing or in the quality check. INSUFFICIENT_STOCK when there is no spare shirt to replace them."
+  logSpoilage(id: ID!, input: LogSpoilageInput!): PrintJob!
+}

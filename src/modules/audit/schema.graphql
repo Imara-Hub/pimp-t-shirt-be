@@ -1,0 +1,83 @@
+enum AuditAction {
+  USER_CREATED
+  USER_UPDATED
+  USER_DEACTIVATED
+  "The account was locked after too many wrong PINs."
+  USER_LOCKED
+  "The Owner made a join or PIN-reset link."
+  LINK_CREATED
+  LINK_CANCELLED
+  PRODUCT_CREATED
+  PRODUCT_UPDATED
+  "A DTF print price or cost was set."
+  PRINT_PRICE_SET
+  "The design fee or rush fee changed."
+  PRICING_UPDATED
+  "Stock arrived. One entry per delivery; each change is a SKU going from its old to its new count."
+  STOCK_RECEIVED
+  "Stock was corrected after a count. The reason holds the note."
+  STOCK_ADJUSTED
+  "Damaged stock was written off. The reason holds the note."
+  STOCK_SPOILED
+  "A sale was refunded in full. The reason says why."
+  SALE_REFUNDED
+  PRINT_ORDER_CANCELLED
+  MISPRINT_LOGGED
+}
+
+enum AuditEntityType {
+  USER
+  "A join or PIN-reset link."
+  INVITE
+  PRODUCT
+  PRINT_PRICE
+  PRICING
+  "One size and colour of a product."
+  VARIANT
+  SALE
+  PRINT_ORDER
+}
+
+"One field's change. Values are shown as text; a PIN change shows only `changed`."
+type AuditChange {
+  field: String!
+  from: String
+  to: String
+}
+
+type AuditLogEntry {
+  id: ID!
+  "Null when the system made the change."
+  actorId: ID
+  "The actor's name at the time, or SYSTEM."
+  actorName: String!
+  action: AuditAction!
+  entityType: AuditEntityType!
+  entityId: ID!
+  changes: [AuditChange!]!
+  reason: String
+  createdAt: DateTime!
+}
+
+input AuditLogFilter {
+  entityType: AuditEntityType
+  entityId: ID
+  actorId: ID
+  action: AuditAction
+  "Inclusive."
+  from: DateTime
+  "Exclusive."
+  to: DateTime
+}
+
+type AuditLogPage {
+  "Newest first."
+  items: [AuditLogEntry!]!
+  "How many match, over every page."
+  total: Int!
+}
+
+type Query {
+  "Owner only. `first` is 1 to 200."
+  auditLog(filter: AuditLogFilter, first: Int! = 50, offset: Int! = 0): AuditLogPage!
+}

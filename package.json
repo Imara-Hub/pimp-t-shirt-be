@@ -1,0 +1,45 @@
+{
+  "name": "pimp-be",
+  "private": true,
+  "packageManager": "yarn@4.18.0",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "dev": "node --watch-path=src src/server.ts",
+    "start": "node src/server.ts",
+    "reset-pin": "node src/scripts/reset-pin.ts",
+    "backup": "node src/scripts/backup.ts",
+    "restore": "node src/scripts/restore.ts",
+    "seed:demo": "node src/scripts/seed-demo.ts",
+    "codegen": "graphql-codegen --config codegen.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "dataloader": "^2.2.3",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "graphql": "^16.15.0",
+    "graphql-yoga": "^6.2.0",
+    "jsonwebtoken": "^9.0.3",
+    "mongoose": "^9.13.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@graphql-codegen/cli": "^8.0.0",
+    "@graphql-codegen/typescript": "^7.0.1",
+    "@graphql-codegen/typescript-resolvers": "^7.0.1",
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^26.6.12",
+    "@types/nodemon": "^3.1.1",
+    "mongodb-memory-server": "^12.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

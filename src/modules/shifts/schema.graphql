@@ -1,0 +1,79 @@
+enum PaymentMethod {
+  CASH
+  MPESA
+  MIXX_BY_YAS
+  AIRTEL_MONEY
+  HALOPESA
+  BANK
+}
+
+enum ShiftStatus {
+  OPEN
+  CLOSED
+}
+
+type PaymentTotal {
+  method: PaymentMethod!
+  "Can be negative: refunds paid out in a shift are taken off it."
+  amount: Money!
+}
+
+"""
+A Cashier's day at the till: it opens by itself when they open the app, starting from 0, and a Manager closes it by
+counting the drawer. One still open the next day is closed by itself, uncounted (countedCash and closedByName null).
+"""
+type Shift {
+  id: ID!
+  userName: String!
+  status: ShiftStatus!
+  openedAt: DateTime!
+  closedAt: DateTime
+  closedByName: String
+  "Cash in the drawer at the start: 0, except on shifts from before shifts opened by themselves."
+  openingFloat: Money!
+  salesCount: Int!
+  refundsCount: Int!
+  "Money taken less refunds paid out, for every method in the usual order."
+  takings: [PaymentTotal!]!
+  "Opening float plus cash taken, less cash refunded. Fixed when the shift closes."
+  expectedCash: Money!
+  countedCash: Money
+  "countedCash − expectedCash: above 0 the drawer has extra, below 0 it is short. Null while open."
+  cashDifference: Money
+  note: String
+}
+
+type ShiftPage {
+  items: [Shift!]!
+  "How many match, over every page."
+  total: Int!
+}
+
+input CloseShiftInput {
+  "The cash actually in the drawer."
+  countedCash: Money!
+  "Up to 200 characters, e.g. why the cash is short."
+  note: String
+}
+
+input ShiftFilter {
+  "Owner and Manager only; others always see their own."
+  userId: ID
+  status: ShiftStatus
+}
+
+type Query {
+  "Your shift for today, or null before it has started. Cashier."
+  myShift: Shift
+  "Newest first. Owner and Manager see everyone's; a Cashier sees their own."
+  shifts(filter: ShiftFilter, first: Int! = 50, offset: Int! = 0): ShiftPage!
+  "Owner and Manager: any shift. Cashier: their own."
+  shift(id: ID!): Shift!
+}
+
+type Mutation {
+  "Your shift for today, started if need be (the app calls it when it opens). Cashier."
+  startShift: Shift!
+  "Owner and Manager: ends a shift with the cash counted in the drawer."
+  closeShift(id: ID!, input: CloseShiftInput!): Shift!
+}

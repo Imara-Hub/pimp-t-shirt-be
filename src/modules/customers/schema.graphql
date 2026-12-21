@@ -1,0 +1,57 @@
+"Someone who buys or orders prints. There is no credit: a customer is only a name and a way to reach them."
+type Customer {
+  id: ID!
+  name: String!
+  "Normalised to +255XXXXXXXXX. Unique: one customer per number."
+  phone: String!
+  note: String
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+"Customers on file now."
+type CustomerSummary {
+  total: Int!
+  "Added since the 1st of this month, shop time."
+  newThisMonth: Int!
+  "Customers whose open print orders still owe money, and how much in all."
+  owingCount: Int!
+  owingTotal: Money!
+}
+
+type CustomerPage {
+  items: [Customer!]!
+  "How many match, over every page."
+  total: Int!
+}
+
+input CreateCustomerInput {
+  name: String!
+  "Tanzanian mobile number, e.g. 0712345678."
+  phone: String!
+  "At most 200 characters."
+  note: String
+}
+
+"Only the fields you send are changed. An empty note clears it."
+input UpdateCustomerInput {
+  name: String
+  phone: String
+  note: String
+}
+
+type Query {
+  "Newest first. `search` matches the name, or the phone however it is typed (0712…, 712…, +255712…). Owner, Manager and Cashier."
+  customers(search: String, first: Int! = 50, offset: Int! = 0): CustomerPage!
+  "Owner, Manager and Cashier."
+  customer(id: ID!): Customer!
+  "Owner, Manager and Cashier."
+  customerSummary: CustomerSummary!
+}
+
+type Mutation {
+  "Owner, Manager and Cashier. A phone already on file is refused with the customer it belongs to."
+  createCustomer(input: CreateCustomerInput!): Customer!
+  "Owner, Manager and Cashier."
+  updateCustomer(id: ID!, input: UpdateCustomerInput!): Customer!
+}
