@@ -49,7 +49,7 @@ Copy `.env.example` to `.env` at the repo root and fill it in (`.env` is gitigno
 ## Online shop
 
 The online shop (`pimp-my-t-shirt-be`) shares this shop's stock. It reads products, sizes, colours, prices and stock
-with `onlineCatalogue(since)` (never costs), and for each online order it holds shirts (`onlineHold`, all lines or
+with `onlineCatalogue(since)` (costs included, for its Owner and Manager reports only), and for each online order it holds shirts (`onlineHold`, all lines or
 none, `INSUFFICIENT_STOCK` when short), confirms the hold once the order is paid or confirmed (`onlineConfirm`), takes
 them off the shelf when it ships or is picked up (`onlineSell`), gives them back when it expires or is cancelled
 (`onlineRelease`) and puts returned shirts back (`onlineReturn`). Held shirts count in `reserved`, so the till cannot

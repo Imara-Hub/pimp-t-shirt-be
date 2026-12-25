@@ -1,4 +1,4 @@
-"A product as the online shop sees it: never its cost."
+"A product as the online shop sees it. Only the online shop's key reads it, so it carries the cost for its Owner and Manager reports."
 type OnlineProduct {
   id: ID!
   "e.g. RN1"
@@ -7,6 +7,8 @@ type OnlineProduct {
   type: ProductType!
   "TZS per shirt, the same for every size and colour."
   price: Money!
+  "TZS the shop pays per shirt. The online shop shows it only to its Owner and Manager."
+  cost: Money!
   "False: taken off sale in the shop, so off sale online too."
   active: Boolean!
   updatedAt: DateTime!

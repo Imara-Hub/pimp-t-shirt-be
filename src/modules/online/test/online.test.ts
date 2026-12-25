@@ -15,7 +15,7 @@ const HOLD_FIELDS = 'id requestId reference status expiresAt lines { sku quantit
 const CATALOGUE = /* GraphQL */ `
   query ($since: DateTime) {
     onlineCatalogue(since: $since) {
-      products { id code name type price active }
+      products { id code name type price cost active }
       variants { id productId sku colour colourKey size onHand reserved available }
       until
     }
@@ -104,10 +104,13 @@ describe('who may call', () => {
 });
 
 describe('onlineCatalogue', () => {
-  it('lists products (never their cost) and variants with what can be sold', async () => {
+  it('lists products, with their cost, and variants with what can be sold', async () => {
     const result = await asShop<{ onlineCatalogue: { products: unknown[]; variants: unknown[] } }>(CATALOGUE);
     expect(result.data?.onlineCatalogue.products).toEqual([
       expect.objectContaining({ code: 'RN1', name: 'Classic round neck', type: 'ROUND_NECK', price: 15_000, active: true }),
+    ]);
+    expect(result.data?.onlineCatalogue.products).toEqual([
+      expect.objectContaining({ cost: 8_000 }),
     ]);
     expect(result.data?.onlineCatalogue.variants).toEqual([
       expect.objectContaining({
@@ -121,10 +124,6 @@ describe('onlineCatalogue', () => {
         available: 5,
       }),
     ]);
-    const cost = await execute(`query { onlineCatalogue { products { cost } } }`, {
-      headers: { 'x-online-shop-key': KEY },
-    });
-    expect(cost.errors?.[0]?.message).toMatch(/Cannot query field "cost"/);
   });
 
   it('with `since`, gives only what changed, a stock change included', async () => {

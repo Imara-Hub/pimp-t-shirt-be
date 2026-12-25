@@ -666,13 +666,15 @@ export type OnlineLineInput = {
   sku: Scalars['String']['input'];
 };
 
-/** A product as the online shop sees it: never its cost. */
+/** A product as the online shop sees it. Only the online shop's key reads it, so it carries the cost for its Owner and Manager reports. */
 export type OnlineProduct = {
   __typename?: 'OnlineProduct';
   /** False: taken off sale in the shop, so off sale online too. */
   active: Scalars['Boolean']['output'];
   /** e.g. RN1 */
   code: Scalars['String']['output'];
+  /** TZS the shop pays per shirt. The online shop shows it only to its Owner and Manager. */
+  cost: Scalars['Money']['output'];
   id: Scalars['ID']['output'];
   name: Scalars['String']['output'];
   /** TZS per shirt, the same for every size and colour. */
@@ -2086,6 +2088,7 @@ export type OnlineHoldPageResolvers<ContextType = GraphQLContext, ParentType ext
 export type OnlineProductResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['OnlineProduct'] = ResolversParentTypes['OnlineProduct']> = {
   active?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   code?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  cost?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
   id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
   name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   price?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;

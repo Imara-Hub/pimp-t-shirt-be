@@ -59,7 +59,7 @@
                   "pm.test('no errors', () => pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined);",
                   "const result = body.data && body.data.onlineCatalogue;",
                   "pm.test('has products and variants', () => { pm.expect(result.products.length).to.be.above(0); pm.expect(result.variants.length).to.be.above(0); });",
-                  "pm.test('no cost anywhere', () => pm.expect(JSON.stringify(result)).to.not.include('cost'));",
+                  "pm.test('every product has its cost', () => result.products.forEach((p) => pm.expect(p.cost, p.code).to.be.a('number')));",
                   "const shirt = (result && result.variants || []).find((v) => v.sku === pm.variables.get('sku'));",
                   "pm.test('the test shirt is in the catalogue', () => pm.expect(shirt, pm.variables.get('sku')).to.exist);",
                   "pm.test('the test shirt has at least 2 to sell', () => pm.expect(shirt.available).to.be.at.least(2));",
@@ -90,7 +90,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
                 "variables": ""
               }
             },
@@ -103,7 +103,7 @@
                 "graphql"
               ]
             },
-            "description": "**Caller:** online shop (key).\n\nAll products and variants. Saves the test shirt's stock so later checks can compare. Products never have a cost field."
+            "description": "**Caller:** online shop (key).\n\nAll products and variants. Saves the test shirt's stock so later checks can compare. Products carry their cost: only this key reads it."
           }
         },
         {
@@ -132,7 +132,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
                 "variables": ""
               }
             },
@@ -179,7 +179,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
                 "variables": ""
               }
             },
@@ -428,7 +428,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
                 "variables": ""
               }
             },
@@ -630,7 +630,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
                 "variables": ""
               }
             },
@@ -985,7 +985,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
                 "variables": ""
               }
             },
@@ -1277,7 +1277,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
                 "variables": ""
               }
             },
@@ -1325,7 +1325,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
                 "variables": "{\n  \"since\": \"{{since}}\"\n}"
               }
             },
