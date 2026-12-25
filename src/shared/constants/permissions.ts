@@ -43,6 +43,8 @@ export const PERMISSIONS = {
   stock: ROLES,
   lowStock: ROLES,
   stockMovements: MANAGERS,
+  /** Shirts held for online orders (the online shop itself uses its key, not a role). */
+  onlineHolds: MANAGERS,
   receiveStock: MANAGERS,
   adjustStock: MANAGERS,
   /** The till needs customers too; print operators only see names on jobs. */

@@ -23,6 +23,14 @@ enum StockReason {
   RELEASE
   "A customer brought shirts back."
   RETURN
+  "Held for an online order; still on the shelf."
+  ONLINE_HOLD
+  "An online order's hold was freed (expired, cancelled, or turned into a sale)."
+  ONLINE_RELEASE
+  "An online order shipped or was picked up."
+  ONLINE_SALE
+  "Shirts from a returned online order put back on the shelf."
+  ONLINE_RETURN
 }
 
 "The reasons a person can choose when correcting stock by hand."

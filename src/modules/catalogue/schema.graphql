@@ -2,6 +2,7 @@ enum ProductType {
   ROUND_NECK
   POLO
   V_NECK
+  OVERSIZED
 }
 
 enum PrintSize {

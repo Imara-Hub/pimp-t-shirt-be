@@ -34,6 +34,8 @@ const variantSchema = new Schema<VariantRecord>(
 );
 
 variantSchema.index({ productId: 1, colourKey: 1, size: 1 }, { unique: true });
+// The online shop's "what changed since" feed.
+variantSchema.index({ updatedAt: 1 });
 
 export type VariantDoc = HydratedDocument<VariantRecord>;
 export const VariantModel = model<VariantRecord>('Variant', variantSchema);
@@ -50,7 +52,8 @@ interface StockMovementRecord {
   onHandAfter: number;
   reservedAfter: number;
   note: string | null;
-  actorId: Types.ObjectId;
+  /** Null when the online shop made the change (it is not a POS account). */
+  actorId: Types.ObjectId | null;
   /** Snapshot, so the row still reads correctly after the user is renamed. */
   actorName: string;
   createdAt: Date;
@@ -66,7 +69,7 @@ const stockMovementSchema = new Schema<StockMovementRecord>(
     onHandAfter: { type: Number, required: true },
     reservedAfter: { type: Number, required: true },
     note: { type: String, default: null },
-    actorId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    actorId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     actorName: { type: String, required: true },
   },
   { timestamps: { createdAt: true, updatedAt: false } },

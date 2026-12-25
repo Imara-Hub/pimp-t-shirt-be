@@ -44,6 +44,22 @@ Copy `.env.example` to `.env` at the repo root and fill it in (`.env` is gitigno
 | `CLOUDINARY_CLOUD_NAME` | no |         | With the two below, turns on "Upload design" on new print orders |
 | `CLOUDINARY_API_KEY`    | no |         | Digits, from the Cloudinary dashboard                        |
 | `CLOUDINARY_API_SECRET` | no |         | Stays on the server; only signatures go to the browser       |
+| `ONLINE_SHOP_API_KEY` | no |         | 32+ characters. The online shop's key (header `X-Online-Shop-Key`); leave out to keep it disconnected. Same value as `POS_API_KEY` in the online shop |
+
+## Online shop
+
+The online shop (`pimp-my-t-shirt-be`) shares this shop's stock. It reads products, sizes, colours, prices and stock
+with `onlineCatalogue(since)` (never costs), and for each online order it holds shirts (`onlineHold`, all lines or
+none, `INSUFFICIENT_STOCK` when short), confirms the hold once the order is paid or confirmed (`onlineConfirm`), takes
+them off the shelf when it ships or is picked up (`onlineSell`), gives them back when it expires or is cancelled
+(`onlineRelease`) and puts returned shirts back (`onlineReturn`). Held shirts count in `reserved`, so the till cannot
+sell them. Every call is safe to repeat. The stock history shows these as "Online shop" with the `ONLINE_` reasons;
+online sales never touch the till's takings or shifts.
+
+These operations need the `X-Online-Shop-Key` header with `ONLINE_SHOP_API_KEY`; a staff login never opens them, and
+the key never opens anything else. A hold the online shop never confirms gives its shirts back by itself after 30
+minutes (checked every minute), so stock cannot stay stuck if the online shop goes down. Owners and Managers see the
+holds with `onlineHolds`.
 
 ## First Owner
 

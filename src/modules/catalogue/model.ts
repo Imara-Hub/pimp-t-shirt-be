@@ -30,6 +30,9 @@ const productSchema = new Schema<ProductRecord>(
   { timestamps: true },
 );
 
+// The online shop's "what changed since" feed.
+productSchema.index({ updatedAt: 1 });
+
 export type ProductDoc = HydratedDocument<ProductRecord>;
 export const ProductModel = model<ProductRecord>('Product', productSchema);
 

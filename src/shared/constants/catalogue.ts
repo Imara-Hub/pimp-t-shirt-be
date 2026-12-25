@@ -1,5 +1,5 @@
 /** T-shirt styles the shop sells. */
-export const PRODUCT_TYPES = ['ROUND_NECK', 'POLO', 'V_NECK'] as const;
+export const PRODUCT_TYPES = ['ROUND_NECK', 'POLO', 'V_NECK', 'OVERSIZED'] as const;
 
 export type ProductType = (typeof PRODUCT_TYPES)[number];
 
@@ -8,6 +8,7 @@ export const PRODUCT_CODE_PREFIX: Record<ProductType, string> = {
   ROUND_NECK: 'RN',
   POLO: 'PL',
   V_NECK: 'VN',
+  OVERSIZED: 'OS',
 };
 
 /** DTF print sizes, smallest first. */

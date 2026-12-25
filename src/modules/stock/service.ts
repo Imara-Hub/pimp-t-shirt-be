@@ -1,4 +1,4 @@
-import mongoose, { isValidObjectId, type ClientSession, type QueryFilter } from 'mongoose';
+import mongoose, { isValidObjectId, type ClientSession, type QueryFilter, type Types } from 'mongoose';
 import { z } from 'zod';
 import { auditChanges, recordAudit } from '../../lib/audit/audit.ts';
 import { findByIdOrThrow } from '../../lib/db/find.ts';
@@ -29,14 +29,27 @@ const EFFECTS: Record<StockReason, { counter: 'onHand' | 'reserved'; direction: 
   ADJUST: { counter: 'onHand', direction: null },
   RESERVE: { counter: 'reserved', direction: 1 },
   RELEASE: { counter: 'reserved', direction: -1 },
+  ONLINE_HOLD: { counter: 'reserved', direction: 1 },
+  ONLINE_RELEASE: { counter: 'reserved', direction: -1 },
+  ONLINE_SALE: { counter: 'onHand', direction: -1 },
+  ONLINE_RETURN: { counter: 'onHand', direction: 1 },
 };
+
+/** Who changed stock: a POS account, or the online shop (no account, so no id). */
+export interface StockActor {
+  _id: Types.ObjectId | null;
+  name: string;
+}
+
+/** The online shop, as it appears in the stock history. */
+export const ONLINE_SHOP_ACTOR: StockActor = { _id: null, name: 'Online shop' };
 
 export interface StockMovementInput {
   variantId: string;
   reason: StockReason;
   /** How many shirts: always positive, except ADJUST, where the sign says up or down. */
   quantity: number;
-  actor: UserDoc;
+  actor: StockActor;
   note?: string | null;
 }
 
@@ -94,7 +107,7 @@ async function refusal(session: ClientSession, variantId: string, reason: StockR
   const variant = await findByIdOrThrow(VariantModel, variantId, STOCK_ITEM, session);
   const available = variant.onHand - variant.reserved;
   const message =
-    reason === 'RELEASE'
+    reason === 'RELEASE' || reason === 'ONLINE_RELEASE'
       ? `Only ${variant.reserved} of ${variant.sku} are reserved, so ${wanted} cannot be released.`
       : `Only ${available} of ${variant.sku} available, so ${wanted} cannot be taken.`;
   return appError(ErrorCode.INSUFFICIENT_STOCK, message, {

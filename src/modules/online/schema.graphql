@@ -1,0 +1,120 @@
+"A product as the online shop sees it: never its cost."
+type OnlineProduct {
+  id: ID!
+  "e.g. RN1"
+  code: String!
+  name: String!
+  type: ProductType!
+  "TZS per shirt, the same for every size and colour."
+  price: Money!
+  "False: taken off sale in the shop, so off sale online too."
+  active: Boolean!
+  updatedAt: DateTime!
+}
+
+"One size and colour, with its stock, as the online shop sees it."
+type OnlineVariant {
+  id: ID!
+  productId: ID!
+  "e.g. RN1-NAVY-BLUE-M"
+  sku: String!
+  "As first received, e.g. Navy blue."
+  colour: String!
+  "For matching, e.g. NAVY-BLUE."
+  colourKey: String!
+  size: Size!
+  onHand: Int!
+  "Held for print orders and online orders."
+  reserved: Int!
+  "onHand minus reserved: what can still be sold, in the shop or online."
+  available: Int!
+  updatedAt: DateTime!
+}
+
+type OnlineCatalogue {
+  products: [OnlineProduct!]!
+  variants: [OnlineVariant!]!
+  "When this read started: pass it back (minus a margin) as `since` to get only what changed after."
+  until: DateTime!
+}
+
+"""
+An online order's hold on shop stock. HELD expires unless confirmed; CONFIRMED waits for shipping or pickup; SOLD has
+left the shelf; RELEASED gave the shirts back.
+"""
+enum OnlineHoldStatus {
+  HELD
+  CONFIRMED
+  SOLD
+  RELEASED
+}
+
+type OnlineHoldLine {
+  sku: String!
+  quantity: Int!
+  "Shirts put back on the shelf after a return."
+  returned: Int!
+}
+
+type OnlineHold {
+  id: ID!
+  "The online shop's id for the order."
+  requestId: String!
+  "e.g. the online order number W-000123."
+  reference: String!
+  status: OnlineHoldStatus!
+  lines: [OnlineHoldLine!]!
+  "When a HELD hold gives its shirts back by itself."
+  expiresAt: DateTime
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type OnlineHoldPage {
+  "Newest first."
+  items: [OnlineHold!]!
+  total: Int!
+}
+
+input OnlineLineInput {
+  sku: String!
+  "1 to 100."
+  quantity: Int!
+}
+
+input OnlineHoldInput {
+  "The online shop's id for the order. Repeating it returns the first hold."
+  requestId: String!
+  reference: String!
+  "At most 50 lines; the same SKU twice counts as one line."
+  lines: [OnlineLineInput!]!
+  "5 to 120; 30 when left out."
+  holdMinutes: Int
+}
+
+input OnlineReturnInput {
+  requestId: String!
+  "One id per return: repeating it changes nothing."
+  returnId: String!
+  lines: [OnlineLineInput!]!
+}
+
+type Query {
+  "Online shop only. Products and variants changed at or after `since` (everything without it)."
+  onlineCatalogue(since: DateTime): OnlineCatalogue!
+  "Owner or Manager. Shirts held for online orders. `first` is 1 to 200."
+  onlineHolds(status: OnlineHoldStatus, first: Int! = 50, offset: Int! = 0): OnlineHoldPage!
+}
+
+type Mutation {
+  "Online shop only. Holds shop stock for an online order, all lines or none. INSUFFICIENT_STOCK when short."
+  onlineHold(input: OnlineHoldInput!): OnlineHold!
+  "Online shop only. The order is paid or confirmed: the hold stops expiring (an expired one is taken again)."
+  onlineConfirm(requestId: String!): OnlineHold!
+  "Online shop only. The order shipped or was picked up: the shirts leave the shelf."
+  onlineSell(requestId: String!): OnlineHold!
+  "Online shop only. The order expired or was cancelled: the shirts can be sold again. Null if nothing was held."
+  onlineRelease(requestId: String!): OnlineHold
+  "Online shop only. Shirts of a sold order came back and are sellable: back on the shelf."
+  onlineReturn(input: OnlineReturnInput!): OnlineHold!
+}

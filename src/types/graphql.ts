@@ -12,6 +12,8 @@ import type { SaleDoc, SaleLineRecord } from '../modules/sales/model.ts';
 import type { PrintOrderDoc, MisprintRecord, PrintLineRecord } from '../modules/print-orders/model.ts';
 import type { Quote } from '../modules/print-orders/service.ts';
 import type { CustomerDoc } from '../modules/customers/model.ts';
+import type { OnlineCatalogueData } from '../modules/online/service.ts';
+import type { OnlineHoldDoc } from '../modules/online/model.ts';
 import type { GraphQLContext } from '../graphql/context.ts';
 export type Maybe<T> = T | null;
 export type InputMaybe<T> = Maybe<T>;
@@ -391,6 +393,16 @@ export type Mutation = {
   movePrintJob: PrintJob;
   /** Owner. A new recovery code, given the PIN; the old code stops working. */
   newRecoveryCode: Scalars['String']['output'];
+  /** Online shop only. The order is paid or confirmed: the hold stops expiring (an expired one is taken again). */
+  onlineConfirm: OnlineHold;
+  /** Online shop only. Holds shop stock for an online order, all lines or none. INSUFFICIENT_STOCK when short. */
+  onlineHold: OnlineHold;
+  /** Online shop only. The order expired or was cancelled: the shirts can be sold again. Null if nothing was held. */
+  onlineRelease?: Maybe<OnlineHold>;
+  /** Online shop only. Shirts of a sold order came back and are sellable: back on the shelf. */
+  onlineReturn: OnlineHold;
+  /** Online shop only. The order shipped or was picked up: the shirts leave the shelf. */
+  onlineSell: OnlineHold;
   /** Owner only. A link for a staff member to choose a new PIN; an earlier one for them stops working. */
   pinResetLink: InviteLink;
   /** Owner or Manager. Creates the size and colour on its first delivery. Returns the received variants, S to XXXL. */
@@ -517,6 +529,31 @@ export type MutationNewRecoveryCodeArgs = {
 };
 
 
+export type MutationOnlineConfirmArgs = {
+  requestId: Scalars['String']['input'];
+};
+
+
+export type MutationOnlineHoldArgs = {
+  input: OnlineHoldInput;
+};
+
+
+export type MutationOnlineReleaseArgs = {
+  requestId: Scalars['String']['input'];
+};
+
+
+export type MutationOnlineReturnArgs = {
+  input: OnlineReturnInput;
+};
+
+
+export type MutationOnlineSellArgs = {
+  requestId: Scalars['String']['input'];
+};
+
+
 export type MutationPinResetLinkArgs = {
   userId: Scalars['ID']['input'];
 };
@@ -563,6 +600,112 @@ export type MutationUpdateProductArgs = {
 export type MutationUpdateUserArgs = {
   id: Scalars['ID']['input'];
   input: UpdateUserInput;
+};
+
+export type OnlineCatalogue = {
+  __typename?: 'OnlineCatalogue';
+  products: Array<OnlineProduct>;
+  /** When this read started: pass it back (minus a margin) as `since` to get only what changed after. */
+  until: Scalars['DateTime']['output'];
+  variants: Array<OnlineVariant>;
+};
+
+export type OnlineHold = {
+  __typename?: 'OnlineHold';
+  createdAt: Scalars['DateTime']['output'];
+  /** When a HELD hold gives its shirts back by itself. */
+  expiresAt?: Maybe<Scalars['DateTime']['output']>;
+  id: Scalars['ID']['output'];
+  lines: Array<OnlineHoldLine>;
+  /** e.g. the online order number W-000123. */
+  reference: Scalars['String']['output'];
+  /** The online shop's id for the order. */
+  requestId: Scalars['String']['output'];
+  status: OnlineHoldStatus;
+  updatedAt: Scalars['DateTime']['output'];
+};
+
+export type OnlineHoldInput = {
+  /** 5 to 120; 30 when left out. */
+  holdMinutes?: InputMaybe<Scalars['Int']['input']>;
+  /** At most 50 lines; the same SKU twice counts as one line. */
+  lines: Array<OnlineLineInput>;
+  reference: Scalars['String']['input'];
+  /** The online shop's id for the order. Repeating it returns the first hold. */
+  requestId: Scalars['String']['input'];
+};
+
+export type OnlineHoldLine = {
+  __typename?: 'OnlineHoldLine';
+  quantity: Scalars['Int']['output'];
+  /** Shirts put back on the shelf after a return. */
+  returned: Scalars['Int']['output'];
+  sku: Scalars['String']['output'];
+};
+
+export type OnlineHoldPage = {
+  __typename?: 'OnlineHoldPage';
+  /** Newest first. */
+  items: Array<OnlineHold>;
+  total: Scalars['Int']['output'];
+};
+
+/**
+ * An online order's hold on shop stock. HELD expires unless confirmed; CONFIRMED waits for shipping or pickup; SOLD has
+ * left the shelf; RELEASED gave the shirts back.
+ */
+export type OnlineHoldStatus =
+  | 'CONFIRMED'
+  | 'HELD'
+  | 'RELEASED'
+  | 'SOLD';
+
+export type OnlineLineInput = {
+  /** 1 to 100. */
+  quantity: Scalars['Int']['input'];
+  sku: Scalars['String']['input'];
+};
+
+/** A product as the online shop sees it: never its cost. */
+export type OnlineProduct = {
+  __typename?: 'OnlineProduct';
+  /** False: taken off sale in the shop, so off sale online too. */
+  active: Scalars['Boolean']['output'];
+  /** e.g. RN1 */
+  code: Scalars['String']['output'];
+  id: Scalars['ID']['output'];
+  name: Scalars['String']['output'];
+  /** TZS per shirt, the same for every size and colour. */
+  price: Scalars['Money']['output'];
+  type: ProductType;
+  updatedAt: Scalars['DateTime']['output'];
+};
+
+export type OnlineReturnInput = {
+  lines: Array<OnlineLineInput>;
+  requestId: Scalars['String']['input'];
+  /** One id per return: repeating it changes nothing. */
+  returnId: Scalars['String']['input'];
+};
+
+/** One size and colour, with its stock, as the online shop sees it. */
+export type OnlineVariant = {
+  __typename?: 'OnlineVariant';
+  /** onHand minus reserved: what can still be sold, in the shop or online. */
+  available: Scalars['Int']['output'];
+  /** As first received, e.g. Navy blue. */
+  colour: Scalars['String']['output'];
+  /** For matching, e.g. NAVY-BLUE. */
+  colourKey: Scalars['String']['output'];
+  id: Scalars['ID']['output'];
+  onHand: Scalars['Int']['output'];
+  productId: Scalars['ID']['output'];
+  /** Held for print orders and online orders. */
+  reserved: Scalars['Int']['output'];
+  size: Size;
+  /** e.g. RN1-NAVY-BLUE-M */
+  sku: Scalars['String']['output'];
+  updatedAt: Scalars['DateTime']['output'];
 };
 
 export type OrderPayment = {
@@ -858,6 +1001,7 @@ export type ProductSold = {
 };
 
 export type ProductType =
+  | 'OVERSIZED'
   | 'POLO'
   | 'ROUND_NECK'
   | 'V_NECK';
@@ -886,6 +1030,10 @@ export type Query = {
   me: User;
   /** Your shift for today, or null before it has started. Cashier. */
   myShift?: Maybe<Shift>;
+  /** Online shop only. Products and variants changed at or after `since` (everything without it). */
+  onlineCatalogue: OnlineCatalogue;
+  /** Owner or Manager. Shirts held for online orders. `first` is 1 to 200. */
+  onlineHolds: OnlineHoldPage;
   pricingSettings: PricingSettings;
   printJob: PrintJob;
   /** Open orders for the workshop: rush first, then the earliest due. */
@@ -945,6 +1093,18 @@ export type QueryCustomersArgs = {
 
 export type QueryInviteArgs = {
   token: Scalars['String']['input'];
+};
+
+
+export type QueryOnlineCatalogueArgs = {
+  since?: InputMaybe<Scalars['DateTime']['input']>;
+};
+
+
+export type QueryOnlineHoldsArgs = {
+  first?: Scalars['Int']['input'];
+  offset?: Scalars['Int']['input'];
+  status?: InputMaybe<OnlineHoldStatus>;
 };
 
 
@@ -1337,6 +1497,14 @@ export type StockMovementPage = {
 export type StockReason =
   /** Corrected after a count, up or down. */
   | 'ADJUST'
+  /** Held for an online order; still on the shelf. */
+  | 'ONLINE_HOLD'
+  /** An online order's hold was freed (expired, cancelled, or turned into a sale). */
+  | 'ONLINE_RELEASE'
+  /** Shirts from a returned online order put back on the shelf. */
+  | 'ONLINE_RETURN'
+  /** An online order shipped or was picked up. */
+  | 'ONLINE_SALE'
   /** A delivery arrived. */
   | 'RECEIVE'
   /** A hold was freed. */
@@ -1555,6 +1723,16 @@ export type ResolversTypes = {
   Money: ResolverTypeWrapper<Scalars['Money']['output']>;
   MovePrintJobInput: MovePrintJobInput;
   Mutation: ResolverTypeWrapper<Record<PropertyKey, never>>;
+  OnlineCatalogue: ResolverTypeWrapper<OnlineCatalogueData>;
+  OnlineHold: ResolverTypeWrapper<OnlineHoldDoc>;
+  OnlineHoldInput: OnlineHoldInput;
+  OnlineHoldLine: ResolverTypeWrapper<OnlineHoldLine>;
+  OnlineHoldPage: ResolverTypeWrapper<Omit<OnlineHoldPage, 'items'> & { items: Array<ResolversTypes['OnlineHold']> }>;
+  OnlineHoldStatus: OnlineHoldStatus;
+  OnlineLineInput: OnlineLineInput;
+  OnlineProduct: ResolverTypeWrapper<ProductDoc>;
+  OnlineReturnInput: OnlineReturnInput;
+  OnlineVariant: ResolverTypeWrapper<VariantDoc>;
   OrderPayment: ResolverTypeWrapper<OrderPayment>;
   Payment: ResolverTypeWrapper<Payment>;
   PaymentInput: PaymentInput;
@@ -1667,6 +1845,15 @@ export type ResolversParentTypes = {
   Money: Scalars['Money']['output'];
   MovePrintJobInput: MovePrintJobInput;
   Mutation: Record<PropertyKey, never>;
+  OnlineCatalogue: OnlineCatalogueData;
+  OnlineHold: OnlineHoldDoc;
+  OnlineHoldInput: OnlineHoldInput;
+  OnlineHoldLine: OnlineHoldLine;
+  OnlineHoldPage: Omit<OnlineHoldPage, 'items'> & { items: Array<ResolversParentTypes['OnlineHold']> };
+  OnlineLineInput: OnlineLineInput;
+  OnlineProduct: ProductDoc;
+  OnlineReturnInput: OnlineReturnInput;
+  OnlineVariant: VariantDoc;
   OrderPayment: OrderPayment;
   Payment: Payment;
   PaymentInput: PaymentInput;
@@ -1850,6 +2037,11 @@ export type MutationResolvers<ContextType = GraphQLContext, ParentType extends R
   logout?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   movePrintJob?: Resolver<ResolversTypes['PrintJob'], ParentType, ContextType, RequireFields<MutationMovePrintJobArgs, 'id' | 'input'>>;
   newRecoveryCode?: Resolver<ResolversTypes['String'], ParentType, ContextType, RequireFields<MutationNewRecoveryCodeArgs, 'pin'>>;
+  onlineConfirm?: Resolver<ResolversTypes['OnlineHold'], ParentType, ContextType, RequireFields<MutationOnlineConfirmArgs, 'requestId'>>;
+  onlineHold?: Resolver<ResolversTypes['OnlineHold'], ParentType, ContextType, RequireFields<MutationOnlineHoldArgs, 'input'>>;
+  onlineRelease?: Resolver<Maybe<ResolversTypes['OnlineHold']>, ParentType, ContextType, RequireFields<MutationOnlineReleaseArgs, 'requestId'>>;
+  onlineReturn?: Resolver<ResolversTypes['OnlineHold'], ParentType, ContextType, RequireFields<MutationOnlineReturnArgs, 'input'>>;
+  onlineSell?: Resolver<ResolversTypes['OnlineHold'], ParentType, ContextType, RequireFields<MutationOnlineSellArgs, 'requestId'>>;
   pinResetLink?: Resolver<ResolversTypes['InviteLink'], ParentType, ContextType, RequireFields<MutationPinResetLinkArgs, 'userId'>>;
   receiveStock?: Resolver<Array<ResolversTypes['Variant']>, ParentType, ContextType, RequireFields<MutationReceiveStockArgs, 'input'>>;
   recoverOwnerPin?: Resolver<ResolversTypes['AuthPayload'], ParentType, ContextType, RequireFields<MutationRecoverOwnerPinArgs, 'input'>>;
@@ -1861,6 +2053,57 @@ export type MutationResolvers<ContextType = GraphQLContext, ParentType extends R
   updatePricingSettings?: Resolver<ResolversTypes['PricingSettings'], ParentType, ContextType, RequireFields<MutationUpdatePricingSettingsArgs, 'input'>>;
   updateProduct?: Resolver<ResolversTypes['Product'], ParentType, ContextType, RequireFields<MutationUpdateProductArgs, 'id' | 'input'>>;
   updateUser?: Resolver<ResolversTypes['User'], ParentType, ContextType, RequireFields<MutationUpdateUserArgs, 'id' | 'input'>>;
+};
+
+export type OnlineCatalogueResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['OnlineCatalogue'] = ResolversParentTypes['OnlineCatalogue']> = {
+  products?: Resolver<Array<ResolversTypes['OnlineProduct']>, ParentType, ContextType>;
+  until?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
+  variants?: Resolver<Array<ResolversTypes['OnlineVariant']>, ParentType, ContextType>;
+};
+
+export type OnlineHoldResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['OnlineHold'] = ResolversParentTypes['OnlineHold']> = {
+  createdAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
+  expiresAt?: Resolver<Maybe<ResolversTypes['DateTime']>, ParentType, ContextType>;
+  id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
+  lines?: Resolver<Array<ResolversTypes['OnlineHoldLine']>, ParentType, ContextType>;
+  reference?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  requestId?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  status?: Resolver<ResolversTypes['OnlineHoldStatus'], ParentType, ContextType>;
+  updatedAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
+};
+
+export type OnlineHoldLineResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['OnlineHoldLine'] = ResolversParentTypes['OnlineHoldLine']> = {
+  quantity?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  returned?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  sku?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+};
+
+export type OnlineHoldPageResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['OnlineHoldPage'] = ResolversParentTypes['OnlineHoldPage']> = {
+  items?: Resolver<Array<ResolversTypes['OnlineHold']>, ParentType, ContextType>;
+  total?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+};
+
+export type OnlineProductResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['OnlineProduct'] = ResolversParentTypes['OnlineProduct']> = {
+  active?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
+  code?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
+  name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  price?: Resolver<ResolversTypes['Money'], ParentType, ContextType>;
+  type?: Resolver<ResolversTypes['ProductType'], ParentType, ContextType>;
+  updatedAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
+};
+
+export type OnlineVariantResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['OnlineVariant'] = ResolversParentTypes['OnlineVariant']> = {
+  available?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  colour?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  colourKey?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
+  onHand?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  productId?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
+  reserved?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  size?: Resolver<ResolversTypes['Size'], ParentType, ContextType>;
+  sku?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  updatedAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
 };
 
 export type OrderPaymentResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['OrderPayment'] = ResolversParentTypes['OrderPayment']> = {
@@ -2025,6 +2268,8 @@ export type QueryResolvers<ContextType = GraphQLContext, ParentType extends Reso
   lowStock?: Resolver<Array<ResolversTypes['Variant']>, ParentType, ContextType>;
   me?: Resolver<ResolversTypes['User'], ParentType, ContextType>;
   myShift?: Resolver<Maybe<ResolversTypes['Shift']>, ParentType, ContextType>;
+  onlineCatalogue?: Resolver<ResolversTypes['OnlineCatalogue'], ParentType, ContextType, Partial<QueryOnlineCatalogueArgs>>;
+  onlineHolds?: Resolver<ResolversTypes['OnlineHoldPage'], ParentType, ContextType, RequireFields<QueryOnlineHoldsArgs, 'first' | 'offset'>>;
   pricingSettings?: Resolver<ResolversTypes['PricingSettings'], ParentType, ContextType>;
   printJob?: Resolver<ResolversTypes['PrintJob'], ParentType, ContextType, RequireFields<QueryPrintJobArgs, 'id'>>;
   printJobs?: Resolver<Array<ResolversTypes['PrintJob']>, ParentType, ContextType, Partial<QueryPrintJobsArgs>>;
@@ -2248,6 +2493,12 @@ export type Resolvers<ContextType = GraphQLContext> = {
   Misprint?: MisprintResolvers<ContextType>;
   Money?: GraphQLScalarType;
   Mutation?: MutationResolvers<ContextType>;
+  OnlineCatalogue?: OnlineCatalogueResolvers<ContextType>;
+  OnlineHold?: OnlineHoldResolvers<ContextType>;
+  OnlineHoldLine?: OnlineHoldLineResolvers<ContextType>;
+  OnlineHoldPage?: OnlineHoldPageResolvers<ContextType>;
+  OnlineProduct?: OnlineProductResolvers<ContextType>;
+  OnlineVariant?: OnlineVariantResolvers<ContextType>;
   OrderPayment?: OrderPaymentResolvers<ContextType>;
   Payment?: PaymentResolvers<ContextType>;
   PaymentTotal?: PaymentTotalResolvers<ContextType>;

@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { createApp } from './app.ts';
 import { connectDb, disconnectDb } from './config/db.ts';
 import { env } from './config/env.ts';
+import { releaseExpiredOnlineHolds } from './modules/online/service.ts';
 import { dropOldPhoneIndex } from './modules/users/model.ts';
 
 const app = createApp({ isDev: env.NODE_ENV !== 'production', trustProxy: env.TRUST_PROXY });
@@ -21,8 +22,25 @@ const server = app.listen(env.PORT, (error) => {
   console.info(`[server] GraphQL ready at http://localhost:${env.PORT}/graphql`);
 });
 
+// Every minute: online-order holds the online shop never confirmed give their shirts back (e.g. it went down).
+// Safe on several servers at once (see releaseExpiredOnlineHolds).
+let releasing: Promise<unknown> | null = null;
+const holdTimer = setInterval(() => {
+  if (releasing) return;
+  releasing = releaseExpiredOnlineHolds()
+    .then((count) => {
+      if (count > 0) console.info(`[online] Released ${count} expired online hold(s)`);
+    })
+    .catch((error: unknown) => console.error('[online] Releasing expired holds failed:', error))
+    .finally(() => {
+      releasing = null;
+    });
+}, 60_000);
+
 /** Stops accepting requests, lets in-flight ones finish, then closes the DB connection. */
 async function stop(exitCode: number): Promise<void> {
+  clearInterval(holdTimer);
+  await releasing;
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await disconnectDb();
   process.exit(exitCode);
