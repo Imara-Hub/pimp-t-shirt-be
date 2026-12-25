@@ -61,6 +61,11 @@ the key never opens anything else. A hold the online shop never confirms gives i
 minutes (checked every minute), so stock cannot stay stuck if the online shop goes down. Owners and Managers see the
 holds with `onlineHolds`.
 
+Each size and colour has a `stockVersion` that goes up with every stock change. The catalogue sends it, and every hold
+answer (`onlineHold`, `onlineConfirm`, `onlineSell`, `onlineRelease`, `onlineReturn`) returns the stock of the held
+shirts after the call in `variants`, with their versions. The online shop copies these numbers exactly and keeps only
+newer versions, so an answer that arrives late never overwrites a newer one.
+
 ## First Owner
 
 While the shop has no accounts, `setupStatus` returns `needsSetup: true` and the app shows sign-up. The

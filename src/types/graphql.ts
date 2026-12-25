@@ -623,6 +623,8 @@ export type OnlineHold = {
   requestId: Scalars['String']['output'];
   status: OnlineHoldStatus;
   updatedAt: Scalars['DateTime']['output'];
+  /** The stock of each held size and colour after this call, so the online shop can show it at once. */
+  variants: Array<OnlineVariant>;
 };
 
 export type OnlineHoldInput = {
@@ -707,6 +709,8 @@ export type OnlineVariant = {
   size: Size;
   /** e.g. RN1-NAVY-BLUE-M */
   sku: Scalars['String']['output'];
+  /** Goes up with every stock change: the online shop keeps the numbers with the highest one. */
+  stockVersion: Scalars['Int']['output'];
   updatedAt: Scalars['DateTime']['output'];
 };
 
@@ -2072,6 +2076,7 @@ export type OnlineHoldResolvers<ContextType = GraphQLContext, ParentType extends
   requestId?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   status?: Resolver<ResolversTypes['OnlineHoldStatus'], ParentType, ContextType>;
   updatedAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
+  variants?: Resolver<Array<ResolversTypes['OnlineVariant']>, ParentType, ContextType>;
 };
 
 export type OnlineHoldLineResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['OnlineHoldLine'] = ResolversParentTypes['OnlineHoldLine']> = {
@@ -2106,6 +2111,7 @@ export type OnlineVariantResolvers<ContextType = GraphQLContext, ParentType exte
   reserved?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
   size?: Resolver<ResolversTypes['Size'], ParentType, ContextType>;
   sku?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  stockVersion?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
   updatedAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
 };
 

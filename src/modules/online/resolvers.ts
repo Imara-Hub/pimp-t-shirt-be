@@ -1,5 +1,6 @@
 import { requireOnlineShop, requirePermission } from '../../graphql/guards.ts';
 import type { Resolvers } from '../../types/graphql.ts';
+import { VariantModel } from '../stock/model.ts';
 import { available } from '../stock/service.ts';
 import {
   confirmOnlineHold,
@@ -44,8 +45,12 @@ export const onlineResolvers: Resolvers = {
       return returnOnlineSale(input);
     },
   },
+  OnlineHold: {
+    variants: (hold) => VariantModel.find({ _id: { $in: hold.lines.map((l) => l.variantId) } }).sort({ sku: 1 }).exec(),
+  },
   OnlineVariant: {
     productId: (variant) => variant.productId.toString(),
     available: (variant) => available(variant),
+    stockVersion: (variant) => variant.stockVersion ?? 0,
   },
 };

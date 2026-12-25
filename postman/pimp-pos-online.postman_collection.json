@@ -66,6 +66,8 @@
                   "pm.collectionVariables.set('startOnHand', shirt.onHand);",
                   "pm.collectionVariables.set('startAvailable', shirt.available);",
                   "pm.collectionVariables.set('startReserved', shirt.reserved);",
+                  "pm.test('every variant has a stock version', () => result.variants.forEach((v) => pm.expect(v.stockVersion, v.sku).to.be.a('number')));",
+                  "pm.collectionVariables.set('startVersion', shirt.stockVersion);",
                   "pm.collectionVariables.set('since', result.until);",
                   "const short = result.variants.find((v) => v.sku === pm.variables.get('shortSku'));",
                   "if (short) pm.collectionVariables.set('shortAvailable', short.available);"
@@ -90,7 +92,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
                 "variables": ""
               }
             },
@@ -132,7 +134,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
                 "variables": ""
               }
             },
@@ -179,7 +181,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
                 "variables": ""
               }
             },
@@ -255,6 +257,12 @@
                   "const result = body.data && body.data.onlineHold;",
                   "pm.test('held, with an expiry', () => { pm.expect(result.status).to.eql('HELD'); pm.expect(result.expiresAt).to.be.a('string'); });",
                   "pm.test('2 of the test shirt', () => pm.expect(result.lines).to.eql([{ sku: pm.variables.get('sku'), quantity: 2, returned: 0 }]));",
+                  "const v = result.variants.find((x) => x.sku === pm.variables.get('sku'));",
+                  "pm.test('the answer carries the stock after the hold: 2 more reserved, a newer version', () => {",
+                  "  pm.expect(v.reserved).to.eql(Number(pm.collectionVariables.get('startReserved')) + 2);",
+                  "  pm.expect(v.onHand).to.eql(Number(pm.collectionVariables.get('startOnHand')));",
+                  "  pm.expect(v.stockVersion).to.be.above(Number(pm.collectionVariables.get('startVersion')));",
+                  "});",
                   "pm.collectionVariables.set('holdId', result.id);"
                 ]
               }
@@ -277,7 +285,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "mutation ($input: OnlineHoldInput!) {\n  onlineHold(input: $input) { id requestId reference status expiresAt lines { sku quantity returned } }\n}",
+                "query": "mutation ($input: OnlineHoldInput!) {\n  onlineHold(input: $input) { id requestId reference status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
                 "variables": "{\n  \"input\": {\n    \"requestId\": \"test-{{runId}}-1\",\n    \"reference\": \"W-TEST-1\",\n    \"lines\": [\n      {\n        \"sku\": \"{{sku}}\",\n        \"quantity\": 2\n      }\n    ]\n  }\n}"
               }
             },
@@ -290,7 +298,7 @@
                 "graphql"
               ]
             },
-            "description": "**Caller:** online shop.\n\nExpect `HELD` with an `expiresAt` 30 minutes ahead. The shirts stay on the shelf but cannot be sold at the till."
+            "description": "**Caller:** online shop.\n\nExpect `HELD` with an `expiresAt` 30 minutes ahead. The shirts stay on the shelf but cannot be sold at the till. `variants` is the stock of each held shirt after the call, with its `stockVersion` (the online shop keeps only newer numbers)."
           }
         },
         {
@@ -326,7 +334,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "mutation ($input: OnlineHoldInput!) {\n  onlineHold(input: $input) { id requestId reference status expiresAt lines { sku quantity returned } }\n}",
+                "query": "mutation ($input: OnlineHoldInput!) {\n  onlineHold(input: $input) { id requestId reference status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
                 "variables": "{\n  \"input\": {\n    \"requestId\": \"test-{{runId}}-1\",\n    \"reference\": \"W-TEST-1\",\n    \"lines\": [\n      {\n        \"sku\": \"{{sku}}\",\n        \"quantity\": 2\n      }\n    ]\n  }\n}"
               }
             },
@@ -373,7 +381,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "mutation ($input: OnlineHoldInput!) {\n  onlineHold(input: $input) { id requestId reference status expiresAt lines { sku quantity returned } }\n}",
+                "query": "mutation ($input: OnlineHoldInput!) {\n  onlineHold(input: $input) { id requestId reference status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
                 "variables": "{\n  \"input\": {\n    \"requestId\": \"test-{{runId}}-1\",\n    \"reference\": \"W-TEST-1\",\n    \"lines\": [\n      {\n        \"sku\": \"{{sku}}\",\n        \"quantity\": 1\n      }\n    ]\n  }\n}"
               }
             },
@@ -428,7 +436,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
                 "variables": ""
               }
             },
@@ -477,7 +485,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "mutation ($requestId: String!) {\n  onlineRelease(requestId: $requestId) { id status expiresAt lines { sku quantity returned } }\n}",
+                "query": "mutation ($requestId: String!) {\n  onlineRelease(requestId: $requestId) { id status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
                 "variables": "{\n  \"requestId\": \"test-{{runId}}-1\"\n}"
               }
             },
@@ -526,7 +534,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "mutation ($requestId: String!) {\n  onlineRelease(requestId: $requestId) { id status expiresAt lines { sku quantity returned } }\n}",
+                "query": "mutation ($requestId: String!) {\n  onlineRelease(requestId: $requestId) { id status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
                 "variables": "{\n  \"requestId\": \"test-{{runId}}-1\"\n}"
               }
             },
@@ -575,7 +583,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "mutation ($requestId: String!) {\n  onlineRelease(requestId: $requestId) { id status expiresAt lines { sku quantity returned } }\n}",
+                "query": "mutation ($requestId: String!) {\n  onlineRelease(requestId: $requestId) { id status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
                 "variables": "{\n  \"requestId\": \"test-{{runId}}-never\"\n}"
               }
             },
@@ -630,7 +638,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
                 "variables": ""
               }
             },
@@ -689,7 +697,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "mutation ($input: OnlineHoldInput!) {\n  onlineHold(input: $input) { id requestId reference status expiresAt lines { sku quantity returned } }\n}",
+                "query": "mutation ($input: OnlineHoldInput!) {\n  onlineHold(input: $input) { id requestId reference status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
                 "variables": "{\n  \"input\": {\n    \"requestId\": \"test-{{runId}}-2\",\n    \"reference\": \"W-TEST-2\",\n    \"lines\": [\n      {\n        \"sku\": \"{{shortSku}}\",\n        \"quantity\": {{tooMany}}\n      }\n    ]\n  }\n}"
               }
             },
@@ -738,7 +746,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "mutation ($requestId: String!) {\n  onlineRelease(requestId: $requestId) { id status expiresAt lines { sku quantity returned } }\n}",
+                "query": "mutation ($requestId: String!) {\n  onlineRelease(requestId: $requestId) { id status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
                 "variables": "{\n  \"requestId\": \"test-{{runId}}-2\"\n}"
               }
             },
@@ -785,7 +793,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "mutation ($input: OnlineHoldInput!) {\n  onlineHold(input: $input) { id requestId reference status expiresAt lines { sku quantity returned } }\n}",
+                "query": "mutation ($input: OnlineHoldInput!) {\n  onlineHold(input: $input) { id requestId reference status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
                 "variables": "{\n  \"input\": {\n    \"requestId\": \"test-{{runId}}-5\",\n    \"reference\": \"W-TEST-5\",\n    \"lines\": [\n      {\n        \"sku\": \"XX9-NOPE-M\",\n        \"quantity\": 1\n      }\n    ]\n  }\n}"
               }
             },
@@ -833,7 +841,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "mutation ($input: OnlineHoldInput!) {\n  onlineHold(input: $input) { id requestId reference status expiresAt lines { sku quantity returned } }\n}",
+                "query": "mutation ($input: OnlineHoldInput!) {\n  onlineHold(input: $input) { id requestId reference status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
                 "variables": "{\n  \"input\": {\n    \"requestId\": \"test-{{runId}}-3\",\n    \"reference\": \"W-TEST-3\",\n    \"lines\": [\n      {\n        \"sku\": \"{{sku}}\",\n        \"quantity\": 1\n      }\n    ]\n  }\n}"
               }
             },
@@ -881,7 +889,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "mutation ($requestId: String!) {\n  onlineConfirm(requestId: $requestId) { id status expiresAt lines { sku quantity returned } }\n}",
+                "query": "mutation ($requestId: String!) {\n  onlineConfirm(requestId: $requestId) { id status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
                 "variables": "{\n  \"requestId\": \"test-{{runId}}-3\"\n}"
               }
             },
@@ -930,7 +938,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "mutation ($requestId: String!) {\n  onlineSell(requestId: $requestId) { id status expiresAt lines { sku quantity returned } }\n}",
+                "query": "mutation ($requestId: String!) {\n  onlineSell(requestId: $requestId) { id status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
                 "variables": "{\n  \"requestId\": \"test-{{runId}}-3\"\n}"
               }
             },
@@ -985,7 +993,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
                 "variables": ""
               }
             },
@@ -1033,7 +1041,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "mutation ($requestId: String!) {\n  onlineSell(requestId: $requestId) { id status expiresAt lines { sku quantity returned } }\n}",
+                "query": "mutation ($requestId: String!) {\n  onlineSell(requestId: $requestId) { id status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
                 "variables": "{\n  \"requestId\": \"test-{{runId}}-3\"\n}"
               }
             },
@@ -1079,7 +1087,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "mutation ($requestId: String!) {\n  onlineRelease(requestId: $requestId) { id status expiresAt lines { sku quantity returned } }\n}",
+                "query": "mutation ($requestId: String!) {\n  onlineRelease(requestId: $requestId) { id status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
                 "variables": "{\n  \"requestId\": \"test-{{runId}}-3\"\n}"
               }
             },
@@ -1128,7 +1136,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "mutation ($input: OnlineReturnInput!) {\n  onlineReturn(input: $input) { id status lines { sku quantity returned } }\n}",
+                "query": "mutation ($input: OnlineReturnInput!) {\n  onlineReturn(input: $input) { id status lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
                 "variables": "{\n  \"input\": {\n    \"requestId\": \"test-{{runId}}-3\",\n    \"returnId\": \"return-1\",\n    \"lines\": [\n      {\n        \"sku\": \"{{sku}}\",\n        \"quantity\": 1\n      }\n    ]\n  }\n}"
               }
             },
@@ -1176,7 +1184,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "mutation ($input: OnlineReturnInput!) {\n  onlineReturn(input: $input) { id status lines { sku quantity returned } }\n}",
+                "query": "mutation ($input: OnlineReturnInput!) {\n  onlineReturn(input: $input) { id status lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
                 "variables": "{\n  \"input\": {\n    \"requestId\": \"test-{{runId}}-3\",\n    \"returnId\": \"return-1\",\n    \"lines\": [\n      {\n        \"sku\": \"{{sku}}\",\n        \"quantity\": 1\n      }\n    ]\n  }\n}"
               }
             },
@@ -1222,7 +1230,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "mutation ($input: OnlineReturnInput!) {\n  onlineReturn(input: $input) { id status lines { sku quantity returned } }\n}",
+                "query": "mutation ($input: OnlineReturnInput!) {\n  onlineReturn(input: $input) { id status lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
                 "variables": "{\n  \"input\": {\n    \"requestId\": \"test-{{runId}}-3\",\n    \"returnId\": \"return-2\",\n    \"lines\": [\n      {\n        \"sku\": \"{{sku}}\",\n        \"quantity\": 1\n      }\n    ]\n  }\n}"
               }
             },
@@ -1277,7 +1285,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
                 "variables": ""
               }
             },
@@ -1325,7 +1333,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
                 "variables": "{\n  \"since\": \"{{since}}\"\n}"
               }
             },
@@ -1389,7 +1397,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "mutation ($input: OnlineHoldInput!) {\n  onlineHold(input: $input) { id requestId reference status expiresAt lines { sku quantity returned } }\n}",
+                "query": "mutation ($input: OnlineHoldInput!) {\n  onlineHold(input: $input) { id requestId reference status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
                 "variables": "{\n  \"input\": {\n    \"requestId\": \"test-{{expiryRunId}}-expiry\",\n    \"reference\": \"W-TEST-EXPIRY\",\n    \"lines\": [\n      {\n        \"sku\": \"{{sku}}\",\n        \"quantity\": 1\n      }\n    ],\n    \"holdMinutes\": 5\n  }\n}"
               }
             },
@@ -1437,7 +1445,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "mutation ($requestId: String!) {\n  onlineRelease(requestId: $requestId) { id status expiresAt lines { sku quantity returned } }\n}",
+                "query": "mutation ($requestId: String!) {\n  onlineRelease(requestId: $requestId) { id status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
                 "variables": "{\n  \"requestId\": \"test-{{expiryRunId}}-expiry\"\n}"
               }
             },

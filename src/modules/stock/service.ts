@@ -77,7 +77,8 @@ export async function applyStockMovement(session: ClientSession, input: StockMov
 
   const variant = await VariantModel.findOneAndUpdate(
     filter,
-    { $inc: { [counter]: change } },
+    // stockVersion: the online shop's way to tell newer numbers from older ones.
+    { $inc: { [counter]: change, stockVersion: 1 } },
     { returnDocument: 'after', session },
   );
   if (!variant) throw await refusal(session, input.variantId, input.reason, Math.abs(change));

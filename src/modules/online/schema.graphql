@@ -30,6 +30,8 @@ type OnlineVariant {
   reserved: Int!
   "onHand minus reserved: what can still be sold, in the shop or online."
   available: Int!
+  "Goes up with every stock change: the online shop keeps the numbers with the highest one."
+  stockVersion: Int!
   updatedAt: DateTime!
 }
 
@@ -68,6 +70,8 @@ type OnlineHold {
   lines: [OnlineHoldLine!]!
   "When a HELD hold gives its shirts back by itself."
   expiresAt: DateTime
+  "The stock of each held size and colour after this call, so the online shop can show it at once."
+  variants: [OnlineVariant!]!
   createdAt: DateTime!
   updatedAt: DateTime!
 }

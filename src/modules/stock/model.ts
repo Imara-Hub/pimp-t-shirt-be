@@ -16,6 +16,11 @@ interface VariantRecord {
   onHand: number;
   /** Of those, how many are held for print orders. Never more than onHand. */
   reserved: number;
+  /**
+   * Goes up by one with every stock change (applyStockMovement), so the online shop keeps only the newest numbers
+   * when answers reach it out of order. 0 before the first change.
+   */
+  stockVersion: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -29,6 +34,7 @@ const variantSchema = new Schema<VariantRecord>(
     sku: { type: String, required: true, unique: true },
     onHand: { type: Number, required: true, min: 0 },
     reserved: { type: Number, required: true, min: 0 },
+    stockVersion: { type: Number, default: 0, min: 0 },
   },
   { timestamps: true },
 );

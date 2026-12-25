@@ -21,6 +21,7 @@ const CATALOGUE = /* GraphQL */ `
     }
   }
 `;
+const CATALOGUE_VERSIONS = /* GraphQL */ `query { onlineCatalogue { variants { sku stockVersion } until } }`;
 const HOLD = /* GraphQL */ `mutation ($input: OnlineHoldInput!) { onlineHold(input: $input) { ${HOLD_FIELDS} } }`;
 const CONFIRM = /* GraphQL */ `mutation ($id: String!) { onlineConfirm(requestId: $id) { ${HOLD_FIELDS} } }`;
 const SELL = /* GraphQL */ `mutation ($id: String!) { onlineSell(requestId: $id) { ${HOLD_FIELDS} } }`;
@@ -218,6 +219,40 @@ describe('onlineHold', () => {
     const after = await VariantModel.findById(last.variantId).lean();
     expect((after?.onHand ?? 0) - (after?.reserved ?? 0)).toBe(0);
     expect(after?.onHand).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('stock versions (the online shop keeps the newest numbers)', () => {
+  const STOCK = 'sku onHand reserved available stockVersion';
+  it('every stock change raises the variant\'s stockVersion; the catalogue shows it', async () => {
+    const read = async () =>
+      (await asShop<{ onlineCatalogue: { variants: { sku: string; stockVersion: number }[] } }>(CATALOGUE_VERSIONS))
+        .data!.onlineCatalogue.variants.find((v) => v.sku === shirt.sku)!.stockVersion;
+    const start = await read();
+    expect(start).toBeGreaterThan(0); // the shirt was received
+    const held = await hold();
+    expect(await read()).toBe(start + 1);
+    await asShop(CONFIRM, { id: held.requestId }); // confirming moves no stock
+    expect(await read()).toBe(start + 1);
+    await asShop(SELL, { id: held.requestId }); // release + sale
+    expect(await read()).toBe(start + 3);
+  });
+
+  it('each hold call answers with the held stock as it is after the call', async () => {
+    const input = holdInput();
+    const call = async (query: string, variables: Record<string, unknown>, name: string) => {
+      const result = await asShop<Record<string, { variants: Record<string, unknown>[] }>>(
+        query.replace('lines {', `variants { ${STOCK} } lines {`),
+        variables,
+      );
+      expect(result.errors).toBeUndefined();
+      return result.data![name]!.variants;
+    };
+    const held = await call(HOLD, { input }, 'onlineHold');
+    expect(held).toEqual([expect.objectContaining({ sku: shirt.sku, onHand: 5, reserved: 2, available: 3 })]);
+    const sold = await call(SELL, { id: input.requestId }, 'onlineSell');
+    expect(sold).toEqual([expect.objectContaining({ onHand: 3, reserved: 0, available: 3 })]);
+    expect(sold[0]!.stockVersion as number).toBeGreaterThan(held[0]!.stockVersion as number);
   });
 });
 
