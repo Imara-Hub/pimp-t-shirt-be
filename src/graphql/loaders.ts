@@ -1,5 +1,5 @@
 import DataLoader from 'dataloader';
-import { ProductModel, type ProductDoc } from '../modules/catalogue/model.ts';
+import { CategoryModel, ProductModel, type CategoryDoc, type ProductDoc } from '../modules/catalogue/model.ts';
 import { CustomerModel, type CustomerDoc } from '../modules/customers/model.ts';
 import { balancesOwed } from '../modules/print-orders/service.ts';
 import { salesByCashier, type SalesTotals } from '../modules/sales/service.ts';
@@ -18,6 +18,7 @@ function byIdLoader<T extends { id: string }>(find: (ids: readonly string[]) => 
 /** Batches lookups made while resolving one request, so a list of 100 rows costs one query, not 100. */
 export function createLoaders() {
   return {
+    category: byIdLoader<CategoryDoc>((ids) => CategoryModel.find({ _id: { $in: ids } }).exec()),
     product: byIdLoader<ProductDoc>((ids) => ProductModel.find({ _id: { $in: ids } }).exec()),
     customer: byIdLoader<CustomerDoc>((ids) => CustomerModel.find({ _id: { $in: ids } }).exec()),
     variant: byIdLoader<VariantDoc>((ids) => VariantModel.find({ _id: { $in: ids } }).exec()),

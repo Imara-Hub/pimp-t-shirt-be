@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useTestDb } from '../../../test/db.ts';
-import { createTestUser, type TestUser } from '../../../test/factories.ts';
+import { createTestUser, testCategoryId, type TestUser } from '../../../test/factories.ts';
 import { errorCode, execute } from '../../../test/graphql.ts';
 import { itEnforcesPermissions } from '../../../test/permissions.ts';
 import type { StockReason } from '../../../shared/constants/stock.ts';
@@ -30,6 +30,15 @@ const UPDATE_PRODUCT = /* GraphQL */ `
 `;
 const RECEIVE = /* GraphQL */ `
   mutation ($input: ReceiveStockInput!) { receiveStock(input: $input) { ${VARIANT_FIELDS} } }
+`;
+const RECEIVE_DELIVERY = /* GraphQL */ `
+  mutation ($input: ReceiveDeliveryInput!) { receiveDelivery(input: $input) { ${VARIANT_FIELDS} } }
+`;
+const RECEIVE_DELIVERIES = /* GraphQL */ `
+  mutation ($input: ReceiveDeliveriesInput!) { receiveDeliveries(input: $input) { ${VARIANT_FIELDS} } }
+`;
+const PRODUCT_COLOURS = /* GraphQL */ `
+  query ($id: ID!) { product(id: $id) { colours { name hex } } }
 `;
 const ADJUST = /* GraphQL */ `
   mutation ($input: AdjustStockInput!) { adjustStock(input: $input) { ${VARIANT_FIELDS} } }
@@ -66,7 +75,7 @@ function asManager<TData = Record<string, unknown>>(query: string, variables?: R
 }
 
 async function createProduct(name: string, lowStockLevel: number): Promise<string> {
-  const input = { name, type: 'ROUND_NECK', price: 15_000, cost: 8_000, lowStockLevel };
+  const input = { name, type: 'ROUND_NECK', categoryId: await testCategoryId(), colours: [{ name: 'Black', hex: '#111111' }], price: 15_000, cost: 8_000, lowStockLevel };
   const result = await asManager<{ createProduct: { id: string } }>(CREATE_PRODUCT, { input });
   const id = result.data?.createProduct.id;
   if (!id) throw new Error('No product returned.');
@@ -194,6 +203,164 @@ describe('receiveStock', () => {
     const variants = await VariantModel.find().lean();
     expect(variants).toHaveLength(1);
     expect(variants[0]?.onHand).toBe(6);
+  });
+});
+
+describe('receiveDelivery', () => {
+  it('receives several colours and sizes of one product at once, with one audit entry', async () => {
+    const result = await asManager<{ receiveDelivery: VariantView[] }>(RECEIVE_DELIVERY, {
+      input: {
+        productId,
+        note: 'Invoice 7',
+        colours: [
+          { colour: 'Black', quantities: [{ size: 'M', quantity: 10 }, { size: 'L', quantity: 4 }] },
+          { colour: 'Navy blue', hex: '#1F2A44', quantities: [{ size: 'S', quantity: 3 }] },
+        ],
+      },
+    });
+
+    expect(result.errors).toBeUndefined();
+    expect(result.data?.receiveDelivery.map((v) => [v.sku, v.onHand])).toEqual([
+      ['RN1-BLACK-M', 10],
+      ['RN1-BLACK-L', 4],
+      ['RN1-NAVY-BLUE-S', 3],
+    ]);
+    // The new colour is added to the product with its swatch.
+    const colours = await asManager<{ product: { colours: { name: string; hex: string | null }[] } }>(
+      PRODUCT_COLOURS,
+      { id: productId },
+    );
+    expect(colours.data?.product.colours).toEqual([
+      { name: 'Black', hex: '#111111' },
+      { name: 'Navy blue', hex: '#1F2A44' },
+    ]);
+    const entries = await AuditLogModel.find({ action: 'STOCK_RECEIVED' }).lean();
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      reason: 'Invoice 7',
+      changes: [
+        { field: 'RN1-BLACK-M', from: '0', to: '10' },
+        { field: 'RN1-BLACK-L', from: '0', to: '4' },
+        { field: 'RN1-NAVY-BLUE-S', from: '0', to: '3' },
+      ],
+    });
+    expect(await StockMovementModel.countDocuments({ reason: 'RECEIVE' })).toBe(3);
+  });
+
+  it('saves nothing when one colour of the delivery is refused (all or nothing)', async () => {
+    // The second colour is invalid: the first is not received either.
+    const result = await asManager(RECEIVE_DELIVERY, {
+      input: {
+        productId,
+        colours: [
+          { colour: 'Black', quantities: [{ size: 'M', quantity: 10 }] },
+          { colour: 'Red', quantities: [{ size: 'M', quantity: 10_001 }] },
+        ],
+      },
+    });
+    expect(errorCode(result)).toBe('BAD_USER_INPUT');
+    expect(result.errors?.[0]?.extensions?.issues).toContainEqual(
+      expect.objectContaining({ path: 'colours.1.quantities.0.quantity' }),
+    );
+    expect(await VariantModel.countDocuments()).toBe(0);
+
+    // Refused inside the transaction (an inactive product): nothing saved either.
+    await asManager(UPDATE_PRODUCT, { id: productId, input: { active: false } });
+    const inactive = await asManager(RECEIVE_DELIVERY, {
+      input: { productId, colours: [{ colour: 'Black', quantities: [{ size: 'M', quantity: 1 }] }] },
+    });
+    expect(errorCode(inactive)).toBe('BAD_USER_INPUT');
+    expect(await VariantModel.countDocuments()).toBe(0);
+    expect(await StockMovementModel.countDocuments()).toBe(0);
+  });
+
+  it.each([
+    ['no colours', { colours: [] }, 'colours'],
+    [
+      'the same colour twice, however typed',
+      {
+        colours: [
+          { colour: 'Navy blue', quantities: [{ size: 'M', quantity: 1 }] },
+          { colour: 'NAVY-BLUE', quantities: [{ size: 'L', quantity: 1 }] },
+        ],
+      },
+      'colours',
+    ],
+    ['a colour with no sizes', { colours: [{ colour: 'Black', quantities: [] }] }, 'colours.0.quantities'],
+  ])('rejects %s', async (_name, change, path) => {
+    const result = await asManager(RECEIVE_DELIVERY, { input: { productId, ...change } });
+    expect(errorCode(result)).toBe('BAD_USER_INPUT');
+    expect(result.errors?.[0]?.extensions?.issues).toContainEqual(expect.objectContaining({ path }));
+  });
+});
+
+describe('receiveDeliveries', () => {
+  it('receives a stock list of several products at once, one audit entry per product', async () => {
+    const polo = await createProduct('Club polo', 5);
+    const result = await asManager<{ receiveDeliveries: VariantView[] }>(RECEIVE_DELIVERIES, {
+      input: {
+        note: 'Stock list March',
+        deliveries: [
+          { productId, colours: [{ colour: 'Black', quantities: [{ size: 'M', quantity: 4 }] }] },
+          {
+            productId: polo,
+            colours: [
+              { colour: 'Black', quantities: [{ size: 'L', quantity: 2 }] },
+              { colour: 'Red', hex: '#C62828', quantities: [{ size: 'S', quantity: 1 }] },
+            ],
+          },
+        ],
+      },
+    });
+
+    expect(result.errors).toBeUndefined();
+    expect(result.data?.receiveDeliveries.map((v) => [v.sku, v.onHand])).toEqual([
+      ['RN1-BLACK-M', 4],
+      ['RN2-BLACK-L', 2],
+      ['RN2-RED-S', 1],
+    ]);
+    const entries = await AuditLogModel.find({ action: 'STOCK_RECEIVED' }).sort({ _id: 1 }).lean();
+    expect(entries.map((entry) => [entry.entityId.toString(), entry.reason])).toEqual([
+      [productId, 'Stock list March'],
+      [polo, 'Stock list March'],
+    ]);
+  });
+
+  it('saves nothing when one product of the list is refused, and names it', async () => {
+    const polo = await createProduct('Club polo', 5);
+    await asManager(UPDATE_PRODUCT, { id: polo, input: { active: false } });
+    const result = await asManager(RECEIVE_DELIVERIES, {
+      input: {
+        deliveries: [
+          { productId, colours: [{ colour: 'Black', quantities: [{ size: 'M', quantity: 4 }] }] },
+          { productId: polo, colours: [{ colour: 'Black', quantities: [{ size: 'M', quantity: 1 }] }] },
+        ],
+      },
+    });
+    expect(errorCode(result)).toBe('BAD_USER_INPUT');
+    expect(result.errors?.[0]?.extensions?.issues).toEqual([
+      { path: 'deliveries.1.productId', message: 'This product is inactive. Reactivate it before receiving stock.' },
+    ]);
+    expect(await VariantModel.countDocuments()).toBe(0);
+    expect(await StockMovementModel.countDocuments()).toBe(0);
+  });
+
+  it.each([
+    ['an empty list', { deliveries: [] }, 'deliveries'],
+    [
+      'a product twice',
+      {
+        deliveries: [
+          { productId: unknownId, colours: [{ colour: 'Black', quantities: [{ size: 'M', quantity: 1 }] }] },
+          { productId: unknownId, colours: [{ colour: 'Red', quantities: [{ size: 'M', quantity: 1 }] }] },
+        ],
+      },
+      'deliveries.1.productId',
+    ],
+  ])('rejects %s', async (_name, input, path) => {
+    const result = await asManager(RECEIVE_DELIVERIES, { input });
+    expect(errorCode(result)).toBe('BAD_USER_INPUT');
+    expect(result.errors?.[0]?.extensions?.issues).toContainEqual(expect.objectContaining({ path }));
   });
 });
 
@@ -430,6 +597,22 @@ describe('permissions', () => {
       permission: 'receiveStock',
       query: RECEIVE,
       variables: { input: { productId: unknownId, colour: 'Black', quantities: [{ size: 'M', quantity: 1 }] } },
+    },
+    {
+      permission: 'receiveDelivery',
+      query: RECEIVE_DELIVERY,
+      variables: {
+        input: { productId: unknownId, colours: [{ colour: 'Black', quantities: [{ size: 'M', quantity: 1 }] }] },
+      },
+    },
+    {
+      permission: 'receiveDeliveries',
+      query: RECEIVE_DELIVERIES,
+      variables: {
+        input: {
+          deliveries: [{ productId: unknownId, colours: [{ colour: 'Black', quantities: [{ size: 'M', quantity: 1 }] }] }],
+        },
+      },
     },
     {
       permission: 'adjustStock',

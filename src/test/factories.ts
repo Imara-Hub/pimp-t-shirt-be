@@ -1,5 +1,7 @@
 import { signToken } from '../lib/jwt/jwt.ts';
 import type { UserDoc } from '../modules/users/model.ts';
+import { categoryKey } from '../modules/catalogue/categories.ts';
+import { CategoryModel } from '../modules/catalogue/model.ts';
 import { createProduct } from '../modules/catalogue/service.ts';
 import { receiveStock } from '../modules/stock/service.ts';
 import { createUser } from '../modules/users/service.ts';
@@ -30,6 +32,18 @@ export async function createTestUser(
   return { user, pin, token: signToken(user).token };
 }
 
+/** The id of an active category with this name, made when missing. */
+export async function testCategoryId(name = 'Plain'): Promise<string> {
+  const key = categoryKey(name);
+  const category = await CategoryModel.findOneAndUpdate(
+    { key },
+    { $setOnInsert: { name, key, active: true } },
+    { upsert: true, returnDocument: 'after' },
+  );
+  if (!category) throw new Error('No category.');
+  return category.id;
+}
+
 export interface TestStock {
   productId: string;
   variantId: string;
@@ -44,6 +58,8 @@ export async function createTestStock(
   const product = await createProduct(manager, {
     name: options.name ?? 'Classic round neck',
     type: 'ROUND_NECK',
+    categoryId: await testCategoryId(),
+    colours: [{ name: options.colour ?? 'Black', hex: '#111111' }],
     price: options.price ?? 15_000,
     cost: options.cost ?? 8_000,
     lowStockLevel: 2,

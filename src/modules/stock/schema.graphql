@@ -23,6 +23,14 @@ enum StockReason {
   RELEASE
   "A customer brought shirts back."
   RETURN
+  "Held for an online order; still on the shelf."
+  ONLINE_HOLD
+  "An online order's hold was freed (expired, cancelled, or turned into a sale)."
+  ONLINE_RELEASE
+  "An online order shipped or was picked up."
+  ONLINE_SALE
+  "Shirts from a returned online order put back on the shelf."
+  ONLINE_RETURN
 }
 
 "The reasons a person can choose when correcting stock by hand."
@@ -89,8 +97,36 @@ input SizeQuantityInput {
 input ReceiveStockInput {
   productId: ID!
   colour: String!
+  "Only for a colour the product does not have yet: it is added to the product with this colour (#RRGGBB)."
+  hex: String
   "Each size at most once."
   quantities: [SizeQuantityInput!]!
+  note: String
+}
+
+"One colour of a delivery: its sizes. `hex` only for a colour the product does not have yet."
+input ReceivedColourInput {
+  colour: String!
+  hex: String
+  "Each size at most once."
+  quantities: [SizeQuantityInput!]!
+}
+
+"A delivery of one product in several colours and sizes. Each colour at most once."
+input ReceiveDeliveryInput {
+  productId: ID!
+  colours: [ReceivedColourInput!]!
+  note: String
+}
+
+input ProductDeliveryInput {
+  productId: ID!
+  colours: [ReceivedColourInput!]!
+}
+
+"A stock list (e.g. from Excel): one delivery per product, each product at most once."
+input ReceiveDeliveriesInput {
+  deliveries: [ProductDeliveryInput!]!
   note: String
 }
 
@@ -117,6 +153,10 @@ type Query {
 type Mutation {
   "Owner or Manager. Creates the size and colour on its first delivery. Returns the received variants, S to XXXL."
   receiveStock(input: ReceiveStockInput!): [Variant!]!
+  "Owner or Manager. A whole delivery of one product (several colours and sizes) in one go: all or nothing. Returns the received variants."
+  receiveDelivery(input: ReceiveDeliveryInput!): [Variant!]!
+  "Owner or Manager. Deliveries of up to 200 products, all or nothing. A refused one is named in the error's issues, e.g. deliveries.2.colours.0.quantities."
+  receiveDeliveries(input: ReceiveDeliveriesInput!): [Variant!]!
   "Owner or Manager. Fails with INSUFFICIENT_STOCK if it would take more than is available."
   adjustStock(input: AdjustStockInput!): Variant!
 }

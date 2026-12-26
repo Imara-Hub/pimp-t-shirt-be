@@ -1,0 +1,1505 @@
+{
+  "info": {
+    "_postman_id": "5f1d0c8e-4b7a-4d2e-9c3a-0b6e2f8a7c11",
+    "name": "Pimp My T-shirt POS: online shop link",
+    "description": "The operations the online shop uses to share the POS stock (`onlineCatalogue`, `onlineHold`, `onlineConfirm`, `onlineSell`, `onlineRelease`, `onlineReturn`).\n\nSet `onlineShopKey` in your environment to `ONLINE_SHOP_API_KEY` from the POS `.env` (never commit it). Run the main folder in order: it uses the shirt in `sku` (at least 2 available) and `shortSku`, and leaves the stock as it found it. Every run uses new order ids, so it can be run again.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Online shop link",
+      "item": [
+        {
+          "name": "Health check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('POS and its database are up', () => pm.expect(pm.response.json().status).to.eql('ok'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "GET /health. Expect 200 `{ status: \"ok\" }`."
+          }
+        },
+        {
+          "name": "1. Catalogue (as the online shop)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('runId', String(Date.now()));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('no errors', () => pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined);",
+                  "const result = body.data && body.data.onlineCatalogue;",
+                  "pm.test('has products and variants', () => { pm.expect(result.products.length).to.be.above(0); pm.expect(result.variants.length).to.be.above(0); });",
+                  "pm.test('every product has its cost', () => result.products.forEach((p) => pm.expect(p.cost, p.code).to.be.a('number')));",
+                  "const shirt = (result && result.variants || []).find((v) => v.sku === pm.variables.get('sku'));",
+                  "pm.test('the test shirt is in the catalogue', () => pm.expect(shirt, pm.variables.get('sku')).to.exist);",
+                  "pm.test('the test shirt has at least 2 to sell', () => pm.expect(shirt.available).to.be.at.least(2));",
+                  "pm.collectionVariables.set('startOnHand', shirt.onHand);",
+                  "pm.collectionVariables.set('startAvailable', shirt.available);",
+                  "pm.collectionVariables.set('startReserved', shirt.reserved);",
+                  "pm.test('every variant has a stock version', () => result.variants.forEach((v) => pm.expect(v.stockVersion, v.sku).to.be.a('number')));",
+                  "pm.collectionVariables.set('startVersion', shirt.stockVersion);",
+                  "pm.collectionVariables.set('since', result.until);",
+                  "const short = result.variants.find((v) => v.sku === pm.variables.get('shortSku'));",
+                  "if (short) pm.collectionVariables.set('shortAvailable', short.available);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    categories { id name active }\n    products { id code name type categoryId colours { name key hex } price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
+                "variables": ""
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            },
+            "description": "**Caller:** online shop (key).\n\nAll products and variants. Saves the test shirt's stock so later checks can compare. Products carry their cost: only this key reads it."
+          }
+        },
+        {
+          "name": "2. Catalogue without the key: refused",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('refused with UNAUTHENTICATED', () => pm.expect(body.errors && body.errors[0].extensions.code).to.eql('UNAUTHENTICATED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    categories { id name active }\n    products { id code name type categoryId colours { name key hex } price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
+                "variables": ""
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            },
+            "description": "No `X-Online-Shop-Key` header. Expect `UNAUTHENTICATED`."
+          }
+        },
+        {
+          "name": "3. Catalogue with a wrong key: refused",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('refused with UNAUTHENTICATED', () => pm.expect(body.errors && body.errors[0].extensions.code).to.eql('UNAUTHENTICATED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "not-the-key-0123456789abcdef0123456789",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    categories { id name active }\n    products { id code name type categoryId colours { name key hex } price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
+                "variables": ""
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            },
+            "description": "Expect `UNAUTHENTICATED`."
+          }
+        },
+        {
+          "name": "4. Staff list with the key: refused (the key is not a staff login)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('refused with UNAUTHENTICATED', () => pm.expect(body.errors && body.errors[0].extensions.code).to.eql('UNAUTHENTICATED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "query { onlineHolds { total } }",
+                "variables": ""
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            },
+            "description": "`onlineHolds` is for Owner and Manager logins. The online shop key opens nothing but the online operations: expect `UNAUTHENTICATED`."
+          }
+        },
+        {
+          "name": "5. Hold 2 shirts for an online order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('no errors', () => pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined);",
+                  "const result = body.data && body.data.onlineHold;",
+                  "pm.test('held, with an expiry', () => { pm.expect(result.status).to.eql('HELD'); pm.expect(result.expiresAt).to.be.a('string'); });",
+                  "pm.test('2 of the test shirt', () => pm.expect(result.lines).to.eql([{ sku: pm.variables.get('sku'), quantity: 2, returned: 0 }]));",
+                  "const v = result.variants.find((x) => x.sku === pm.variables.get('sku'));",
+                  "pm.test('the answer carries the stock after the hold: 2 more reserved, a newer version', () => {",
+                  "  pm.expect(v.reserved).to.eql(Number(pm.collectionVariables.get('startReserved')) + 2);",
+                  "  pm.expect(v.onHand).to.eql(Number(pm.collectionVariables.get('startOnHand')));",
+                  "  pm.expect(v.stockVersion).to.be.above(Number(pm.collectionVariables.get('startVersion')));",
+                  "});",
+                  "pm.collectionVariables.set('holdId', result.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation ($input: OnlineHoldInput!) {\n  onlineHold(input: $input) { id requestId reference status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
+                "variables": "{\n  \"input\": {\n    \"requestId\": \"test-{{runId}}-1\",\n    \"reference\": \"W-TEST-1\",\n    \"lines\": [\n      {\n        \"sku\": \"{{sku}}\",\n        \"quantity\": 2\n      }\n    ]\n  }\n}"
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            },
+            "description": "**Caller:** online shop.\n\nExpect `HELD` with an `expiresAt` 30 minutes ahead. The shirts stay on the shelf but cannot be sold at the till. `variants` is the stock of each held shirt after the call, with its `stockVersion` (the online shop keeps only newer numbers)."
+          }
+        },
+        {
+          "name": "6. Same hold again: nothing more is held",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('no errors', () => pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined);",
+                  "const result = body.data && body.data.onlineHold;",
+                  "pm.test('the same hold comes back', () => pm.expect(result.id).to.eql(pm.collectionVariables.get('holdId')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation ($input: OnlineHoldInput!) {\n  onlineHold(input: $input) { id requestId reference status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
+                "variables": "{\n  \"input\": {\n    \"requestId\": \"test-{{runId}}-1\",\n    \"reference\": \"W-TEST-1\",\n    \"lines\": [\n      {\n        \"sku\": \"{{sku}}\",\n        \"quantity\": 2\n      }\n    ]\n  }\n}"
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            },
+            "description": "The same `requestId` (a retried call) returns the first hold."
+          }
+        },
+        {
+          "name": "7. Same order id with other shirts: refused",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('refused with BAD_USER_INPUT', () => pm.expect(body.errors && body.errors[0].extensions.code).to.eql('BAD_USER_INPUT'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation ($input: OnlineHoldInput!) {\n  onlineHold(input: $input) { id requestId reference status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
+                "variables": "{\n  \"input\": {\n    \"requestId\": \"test-{{runId}}-1\",\n    \"reference\": \"W-TEST-1\",\n    \"lines\": [\n      {\n        \"sku\": \"{{sku}}\",\n        \"quantity\": 1\n      }\n    ]\n  }\n}"
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            },
+            "description": "Expect `BAD_USER_INPUT`."
+          }
+        },
+        {
+          "name": "8. Stock now shows 2 held",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('no errors', () => pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined);",
+                  "const result = body.data && body.data.onlineCatalogue;",
+                  "const shirt = (result && result.variants || []).find((v) => v.sku === pm.variables.get('sku'));",
+                  "pm.test('the test shirt is in the catalogue', () => pm.expect(shirt, pm.variables.get('sku')).to.exist);",
+                  "pm.test('stock is as expected', () => {",
+                  "  pm.expect(shirt.onHand, 'onHand').to.eql(Number(pm.collectionVariables.get('startOnHand')));",
+                  "  pm.expect(shirt.available, 'available').to.eql(Number(pm.collectionVariables.get('startAvailable')) - 2);",
+                  "  pm.expect(shirt.reserved, 'reserved').to.eql(Number(pm.collectionVariables.get('startReserved')) + 2);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    categories { id name active }\n    products { id code name type categoryId colours { name key hex } price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
+                "variables": ""
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            },
+            "description": "The test shirt: same on hand, 2 more reserved, 2 fewer available."
+          }
+        },
+        {
+          "name": "9. Release the hold (order cancelled)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('no errors', () => pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined);",
+                  "const result = body.data && body.data.onlineRelease;",
+                  "pm.test('released', () => pm.expect(result.status).to.eql('RELEASED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation ($requestId: String!) {\n  onlineRelease(requestId: $requestId) { id status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
+                "variables": "{\n  \"requestId\": \"test-{{runId}}-1\"\n}"
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            },
+            "description": "Expect `RELEASED`."
+          }
+        },
+        {
+          "name": "10. Release again: no change",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('no errors', () => pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined);",
+                  "const result = body.data && body.data.onlineRelease;",
+                  "pm.test('still released', () => pm.expect(result.status).to.eql('RELEASED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation ($requestId: String!) {\n  onlineRelease(requestId: $requestId) { id status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
+                "variables": "{\n  \"requestId\": \"test-{{runId}}-1\"\n}"
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            },
+            "description": "Repeating a release changes nothing."
+          }
+        },
+        {
+          "name": "11. Release an order that never held anything",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('no errors', () => pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined);",
+                  "const result = body.data && body.data.onlineRelease;",
+                  "pm.test('null', () => pm.expect(result).to.eql(null));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation ($requestId: String!) {\n  onlineRelease(requestId: $requestId) { id status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
+                "variables": "{\n  \"requestId\": \"test-{{runId}}-never\"\n}"
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            },
+            "description": "Expect `null` and no error."
+          }
+        },
+        {
+          "name": "12. Stock is back where it started",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('no errors', () => pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined);",
+                  "const result = body.data && body.data.onlineCatalogue;",
+                  "const shirt = (result && result.variants || []).find((v) => v.sku === pm.variables.get('sku'));",
+                  "pm.test('the test shirt is in the catalogue', () => pm.expect(shirt, pm.variables.get('sku')).to.exist);",
+                  "pm.test('stock is as expected', () => {",
+                  "  pm.expect(shirt.onHand, 'onHand').to.eql(Number(pm.collectionVariables.get('startOnHand')));",
+                  "  pm.expect(shirt.available, 'available').to.eql(Number(pm.collectionVariables.get('startAvailable')));",
+                  "  pm.expect(shirt.reserved, 'reserved').to.eql(Number(pm.collectionVariables.get('startReserved')));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    categories { id name active }\n    products { id code name type categoryId colours { name key hex } price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
+                "variables": ""
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            }
+          }
+        },
+        {
+          "name": "13. Hold more than the shop has: refused, nothing held",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const left = pm.collectionVariables.get('shortAvailable');",
+                  "if (left === '' || left === undefined) throw new Error('Run request 1 first: shortSku was not found in the catalogue.');",
+                  "if (Number(left) >= 100) throw new Error('shortSku has 100 or more: pick a SKU with few left.');",
+                  "pm.collectionVariables.set('tooMany', String(Number(left) + 1));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('refused with INSUFFICIENT_STOCK', () => pm.expect(body.errors && body.errors[0].extensions.code).to.eql('INSUFFICIENT_STOCK'));",
+                  "pm.test('says how many are left', () => pm.expect(body.errors[0].extensions.available).to.eql(Number(pm.collectionVariables.get('shortAvailable'))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation ($input: OnlineHoldInput!) {\n  onlineHold(input: $input) { id requestId reference status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
+                "variables": "{\n  \"input\": {\n    \"requestId\": \"test-{{runId}}-2\",\n    \"reference\": \"W-TEST-2\",\n    \"lines\": [\n      {\n        \"sku\": \"{{shortSku}}\",\n        \"quantity\": {{tooMany}}\n      }\n    ]\n  }\n}"
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            },
+            "description": "Asks for one more than `shortSku` has. Expect `INSUFFICIENT_STOCK` with the SKU and how many are left."
+          }
+        },
+        {
+          "name": "13b. Safety: release request 13 (nothing should be held)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('no errors', () => pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined);",
+                  "const result = body.data && body.data.onlineRelease;",
+                  "pm.test('nothing was held', () => pm.expect(result).to.eql(null));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation ($requestId: String!) {\n  onlineRelease(requestId: $requestId) { id status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
+                "variables": "{\n  \"requestId\": \"test-{{runId}}-2\"\n}"
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            },
+            "description": "Request 13 should hold nothing, so this returns `null`. If it ever did hold, this gives the shirts back."
+          }
+        },
+        {
+          "name": "14. Hold an unknown SKU: NOT_FOUND",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('refused with NOT_FOUND', () => pm.expect(body.errors && body.errors[0].extensions.code).to.eql('NOT_FOUND'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation ($input: OnlineHoldInput!) {\n  onlineHold(input: $input) { id requestId reference status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
+                "variables": "{\n  \"input\": {\n    \"requestId\": \"test-{{runId}}-5\",\n    \"reference\": \"W-TEST-5\",\n    \"lines\": [\n      {\n        \"sku\": \"XX9-NOPE-M\",\n        \"quantity\": 1\n      }\n    ]\n  }\n}"
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            }
+          }
+        },
+        {
+          "name": "15. A full sale: hold 1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('no errors', () => pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined);",
+                  "const result = body.data && body.data.onlineHold;",
+                  "pm.test('held', () => pm.expect(result.status).to.eql('HELD'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation ($input: OnlineHoldInput!) {\n  onlineHold(input: $input) { id requestId reference status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
+                "variables": "{\n  \"input\": {\n    \"requestId\": \"test-{{runId}}-3\",\n    \"reference\": \"W-TEST-3\",\n    \"lines\": [\n      {\n        \"sku\": \"{{sku}}\",\n        \"quantity\": 1\n      }\n    ]\n  }\n}"
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            }
+          }
+        },
+        {
+          "name": "16. Confirm (paid or phone-confirmed)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('no errors', () => pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined);",
+                  "const result = body.data && body.data.onlineConfirm;",
+                  "pm.test('confirmed, no expiry', () => { pm.expect(result.status).to.eql('CONFIRMED'); pm.expect(result.expiresAt).to.eql(null); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation ($requestId: String!) {\n  onlineConfirm(requestId: $requestId) { id status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
+                "variables": "{\n  \"requestId\": \"test-{{runId}}-3\"\n}"
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            },
+            "description": "Expect `CONFIRMED` and no expiry."
+          }
+        },
+        {
+          "name": "17. Sell (shipped or picked up)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('no errors', () => pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined);",
+                  "const result = body.data && body.data.onlineSell;",
+                  "pm.test('sold', () => pm.expect(result.status).to.eql('SOLD'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation ($requestId: String!) {\n  onlineSell(requestId: $requestId) { id status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
+                "variables": "{\n  \"requestId\": \"test-{{runId}}-3\"\n}"
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            },
+            "description": "Expect `SOLD`: the shirt leaves the shelf."
+          }
+        },
+        {
+          "name": "18. Stock: one shirt fewer on the shelf",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('no errors', () => pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined);",
+                  "const result = body.data && body.data.onlineCatalogue;",
+                  "const shirt = (result && result.variants || []).find((v) => v.sku === pm.variables.get('sku'));",
+                  "pm.test('the test shirt is in the catalogue', () => pm.expect(shirt, pm.variables.get('sku')).to.exist);",
+                  "pm.test('stock is as expected', () => {",
+                  "  pm.expect(shirt.onHand, 'onHand').to.eql(Number(pm.collectionVariables.get('startOnHand')) - 1);",
+                  "  pm.expect(shirt.available, 'available').to.eql(Number(pm.collectionVariables.get('startAvailable')) - 1);",
+                  "  pm.expect(shirt.reserved, 'reserved').to.eql(Number(pm.collectionVariables.get('startReserved')));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    categories { id name active }\n    products { id code name type categoryId colours { name key hex } price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
+                "variables": ""
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            }
+          }
+        },
+        {
+          "name": "19. Sell again: no change",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('no errors', () => pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined);",
+                  "const result = body.data && body.data.onlineSell;",
+                  "pm.test('still sold', () => pm.expect(result.status).to.eql('SOLD'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation ($requestId: String!) {\n  onlineSell(requestId: $requestId) { id status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
+                "variables": "{\n  \"requestId\": \"test-{{runId}}-3\"\n}"
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            }
+          }
+        },
+        {
+          "name": "20. Release a sold order: refused",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('refused with BAD_USER_INPUT', () => pm.expect(body.errors && body.errors[0].extensions.code).to.eql('BAD_USER_INPUT'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation ($requestId: String!) {\n  onlineRelease(requestId: $requestId) { id status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
+                "variables": "{\n  \"requestId\": \"test-{{runId}}-3\"\n}"
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            },
+            "description": "A sold order is returned, not released. Expect `BAD_USER_INPUT`."
+          }
+        },
+        {
+          "name": "21. Return the shirt (back on the shelf)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('no errors', () => pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined);",
+                  "const result = body.data && body.data.onlineReturn;",
+                  "pm.test('1 returned', () => pm.expect(result.lines[0].returned).to.eql(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation ($input: OnlineReturnInput!) {\n  onlineReturn(input: $input) { id status lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
+                "variables": "{\n  \"input\": {\n    \"requestId\": \"test-{{runId}}-3\",\n    \"returnId\": \"return-1\",\n    \"lines\": [\n      {\n        \"sku\": \"{{sku}}\",\n        \"quantity\": 1\n      }\n    ]\n  }\n}"
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            }
+          }
+        },
+        {
+          "name": "22. Same return again: no change",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('no errors', () => pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined);",
+                  "const result = body.data && body.data.onlineReturn;",
+                  "pm.test('still 1 returned', () => pm.expect(result.lines[0].returned).to.eql(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation ($input: OnlineReturnInput!) {\n  onlineReturn(input: $input) { id status lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
+                "variables": "{\n  \"input\": {\n    \"requestId\": \"test-{{runId}}-3\",\n    \"returnId\": \"return-1\",\n    \"lines\": [\n      {\n        \"sku\": \"{{sku}}\",\n        \"quantity\": 1\n      }\n    ]\n  }\n}"
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            }
+          }
+        },
+        {
+          "name": "23. Return more than was sold: refused",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('refused with BAD_USER_INPUT', () => pm.expect(body.errors && body.errors[0].extensions.code).to.eql('BAD_USER_INPUT'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation ($input: OnlineReturnInput!) {\n  onlineReturn(input: $input) { id status lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
+                "variables": "{\n  \"input\": {\n    \"requestId\": \"test-{{runId}}-3\",\n    \"returnId\": \"return-2\",\n    \"lines\": [\n      {\n        \"sku\": \"{{sku}}\",\n        \"quantity\": 1\n      }\n    ]\n  }\n}"
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            },
+            "description": "The order sold 1 and 1 already came back. Expect `BAD_USER_INPUT`."
+          }
+        },
+        {
+          "name": "24. Stock is back where it started",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('no errors', () => pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined);",
+                  "const result = body.data && body.data.onlineCatalogue;",
+                  "const shirt = (result && result.variants || []).find((v) => v.sku === pm.variables.get('sku'));",
+                  "pm.test('the test shirt is in the catalogue', () => pm.expect(shirt, pm.variables.get('sku')).to.exist);",
+                  "pm.test('stock is as expected', () => {",
+                  "  pm.expect(shirt.onHand, 'onHand').to.eql(Number(pm.collectionVariables.get('startOnHand')));",
+                  "  pm.expect(shirt.available, 'available').to.eql(Number(pm.collectionVariables.get('startAvailable')));",
+                  "  pm.expect(shirt.reserved, 'reserved').to.eql(Number(pm.collectionVariables.get('startReserved')));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    categories { id name active }\n    products { id code name type categoryId colours { name key hex } price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
+                "variables": ""
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            }
+          }
+        },
+        {
+          "name": "25. Only what changed since request 1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('no errors', () => pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined);",
+                  "const result = body.data && body.data.onlineCatalogue;",
+                  "pm.test('only the test shirt changed', () => pm.expect(result.variants.map((v) => v.sku)).to.eql([pm.variables.get('sku')]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    categories { id name active }\n    products { id code name type categoryId colours { name key hex } price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
+                "variables": "{\n  \"since\": \"{{since}}\"\n}"
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            },
+            "description": "With `since` (saved by request 1), only the test shirt changed, so only it comes back."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Optional: a hold nobody confirms releases itself",
+      "description": "Run 1, wait 6 minutes, then run 2. The POS server logs `[online] Released 1 expired online hold(s)`.",
+      "item": [
+        {
+          "name": "1. Hold 1 for 5 minutes",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('expiryRunId', String(Date.now()));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('no errors', () => pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined);",
+                  "const result = body.data && body.data.onlineHold;",
+                  "pm.test('held', () => pm.expect(result.status).to.eql('HELD'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation ($input: OnlineHoldInput!) {\n  onlineHold(input: $input) { id requestId reference status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
+                "variables": "{\n  \"input\": {\n    \"requestId\": \"test-{{expiryRunId}}-expiry\",\n    \"reference\": \"W-TEST-EXPIRY\",\n    \"lines\": [\n      {\n        \"sku\": \"{{sku}}\",\n        \"quantity\": 1\n      }\n    ],\n    \"holdMinutes\": 5\n  }\n}"
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2. After 6 minutes: released by itself",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('no errors', () => pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined);",
+                  "const result = body.data && body.data.onlineRelease;",
+                  "pm.test('released', () => pm.expect(result.status).to.eql('RELEASED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Online-Shop-Key",
+                "value": "{{onlineShopKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation ($requestId: String!) {\n  onlineRelease(requestId: $requestId) { id status expiresAt lines { sku quantity returned }\n    variants { sku onHand reserved stockVersion } }\n}",
+                "variables": "{\n  \"requestId\": \"test-{{expiryRunId}}-expiry\"\n}"
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "graphql"
+              ]
+            },
+            "description": "Releasing an already-released hold just returns it: expect `RELEASED` (it would also be released now if the job had not run)."
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "runId",
+      "value": ""
+    },
+    {
+      "key": "startOnHand",
+      "value": ""
+    },
+    {
+      "key": "startAvailable",
+      "value": ""
+    },
+    {
+      "key": "startReserved",
+      "value": ""
+    },
+    {
+      "key": "shortAvailable",
+      "value": ""
+    },
+    {
+      "key": "tooMany",
+      "value": ""
+    },
+    {
+      "key": "since",
+      "value": ""
+    },
+    {
+      "key": "holdId",
+      "value": ""
+    },
+    {
+      "key": "expiryRunId",
+      "value": ""
+    }
+  ]
+}
