@@ -6,16 +6,17 @@ import { appError, ErrorCode, notFound } from '../../lib/errors/errors.ts';
 import { findPage, pageArgs, type Page } from '../../lib/pagination/pagination.ts';
 import { searchPattern, searchSchema } from '../../lib/search/search.ts';
 import { noteSchema } from '../../shared/schemas/note.ts';
-import { fieldError, parseInput } from '../../lib/validation/validation.ts';
-import { SIZES, type Size } from '../../shared/constants/catalogue.ts';
+import { fieldError, forItem, parseInput } from '../../lib/validation/validation.ts';
+import { MAX_PRODUCT_COLOURS, SIZES, type Size } from '../../shared/constants/catalogue.ts';
 import { ADJUST_REASONS, MAX_STOCK_QUANTITY, STOCK_REASONS, type StockReason } from '../../shared/constants/stock.ts';
 import { objectIdSchema } from '../../shared/schemas/object-id.ts';
 import { distinct, quantitySchema } from '../../shared/schemas/quantity.ts';
-import { ProductModel } from '../catalogue/model.ts';
+import { ProductModel, type ProductColourRecord, type ProductDoc } from '../catalogue/model.ts';
 import { getProduct } from '../catalogue/service.ts';
 import type { UserDoc } from '../users/model.ts';
 import { StockMovementModel, VariantModel, type StockMovementDoc, type VariantDoc } from './model.ts';
-import { buildSku, colourKey, tidyColour } from './sku.ts';
+import { colourNameSchema, hexSchema } from '../../shared/schemas/colour.ts';
+import { buildSku, colourKey } from './sku.ts';
 
 /** How a variant is named in NOT_FOUND errors. */
 const STOCK_ITEM = 'Stock item';
@@ -116,20 +117,53 @@ async function refusal(session: ClientSession, variantId: string, reason: StockR
   });
 }
 
-const colourSchema = z
-  .string()
-  .transform(tidyColour)
-  .pipe(z.string().min(1, 'is required').max(30, 'must be at most 30 characters'))
-  .refine((colour) => colourKey(colour) !== '', 'must contain a letter or a digit');
 
-
-const receiveStockSchema = z.object({
-  productId: objectIdSchema,
-  colour: colourSchema,
+/** One colour of a delivery, in any sizes. */
+const receivedColourSchema = z.object({
+  colour: colourNameSchema,
+  /** Only for a colour the product does not have yet. */
+  hex: hexSchema.nullish(),
   quantities: z
     .array(z.object({ size: z.enum(SIZES), quantity: quantitySchema }))
     .min(1, 'add at least one size')
     .refine(distinct('size'), 'list each size only once'),
+});
+
+const receiveStockSchema = receivedColourSchema.extend({
+  productId: objectIdSchema,
+  note: noteSchema.nullish(),
+});
+
+const receiveDeliverySchema = z.object({
+  productId: objectIdSchema,
+  colours: z
+    .array(receivedColourSchema)
+    .min(1, 'add at least one colour')
+    .max(MAX_PRODUCT_COLOURS, `at most ${MAX_PRODUCT_COLOURS} colours`)
+    .refine(
+      (colours) => new Set(colours.map((c) => colourKey(c.colour))).size === colours.length,
+      'list each colour only once',
+    ),
+  note: noteSchema.nullish(),
+});
+
+type ReceivedColour = z.output<typeof receivedColourSchema>;
+
+/** At most this many products in one imported stock list. */
+export const MAX_IMPORT_DELIVERIES = 200;
+
+const receiveDeliveriesSchema = z.object({
+  deliveries: z
+    .array(receiveDeliverySchema.omit({ note: true }))
+    .min(1, 'the list has no stock')
+    .max(MAX_IMPORT_DELIVERIES, `at most ${MAX_IMPORT_DELIVERIES} products at a time`)
+    .superRefine((deliveries, ctx) => {
+      const seen = new Set<string>();
+      deliveries.forEach(({ productId }, index) => {
+        if (seen.has(productId)) ctx.addIssue({ code: 'custom', path: [index, 'productId'], message: 'is in the list twice' });
+        seen.add(productId);
+      });
+    }),
   note: noteSchema.nullish(),
 });
 
@@ -151,56 +185,136 @@ const adjustStockSchema = z
     message: 'is the number of spoiled shirts, so it must be positive',
   });
 
+/** Adds a colour first met on a delivery to its product, so the colour lists (and the online shop) show it. */
+async function addProductColour(
+  session: ClientSession,
+  product: ProductDoc,
+  colour: ProductColourRecord,
+): Promise<void> {
+  if (product.colours.length >= MAX_PRODUCT_COLOURS) {
+    throw fieldError('colour', `This product already has ${MAX_PRODUCT_COLOURS} colours. Pick one of them.`);
+  }
+  // Only if no one added it meanwhile: the transaction's write conflict covers the rest.
+  await ProductModel.updateOne(
+    { _id: product._id, 'colours.key': { $ne: colour.key } },
+    { $push: { colours: colour } },
+    { session },
+  );
+}
+
 /**
  * A delivery of one colour of one product, in several sizes. Variants (and their SKUs) are created
  * on the first delivery of that size and colour. One audit entry covers the whole delivery.
  */
 export async function receiveStock(actor: UserDoc, input: unknown): Promise<VariantDoc[]> {
-  const { productId, colour, quantities, note } = parseInput(receiveStockSchema, input);
-  const key = colourKey(colour);
+  const { productId, colour, hex, quantities, note } = parseInput(receiveStockSchema, input);
+  return receive(actor, productId, [{ colour, hex, quantities }], note);
+}
 
+/**
+ * A delivery of one product in several colours and sizes, all or nothing (one transaction). New colours are
+ * added to the product; variants are created on their first delivery. One audit entry covers the delivery.
+ */
+export async function receiveDelivery(actor: UserDoc, input: unknown): Promise<VariantDoc[]> {
+  const { productId, colours, note } = parseInput(receiveDeliverySchema, input);
+  return receive(actor, productId, colours, note);
+}
+
+/**
+ * A stock list (e.g. from Excel): deliveries of several products, all or nothing in one transaction, each saved as
+ * its own delivery (one audit entry per product). A refused one names its place: "deliveries.2.colours.0.colour".
+ */
+export async function receiveDeliveries(actor: UserDoc, input: unknown): Promise<VariantDoc[]> {
+  const { deliveries, note } = parseInput(receiveDeliveriesSchema, input);
   return mongoose.connection.transaction(async (session) => {
-    const product = await getProduct(productId, session);
-    if (!product.active) {
-      throw fieldError('productId', 'This product is inactive. Reactivate it before receiving stock.');
-    }
-    // A colour keeps the spelling it was first received with, whatever is typed later.
-    const known = await VariantModel.findOne({ productId: product._id, colourKey: key }).session(session);
-    const shownColour = known?.colour ?? colour;
-
     const received: VariantDoc[] = [];
-    const changes: [string, number, number][] = [];
-    for (const { size, quantity } of sortBySize(quantities)) {
-      const variant = await VariantModel.findOneAndUpdate(
-        { productId: product._id, colourKey: key, size },
-        { $setOnInsert: { colour: shownColour, sku: buildSku(product.code, key, size), onHand: 0, reserved: 0 } },
-        { upsert: true, returnDocument: 'after', session },
+    for (const [index, { productId, colours }] of deliveries.entries()) {
+      received.push(
+        ...(await forItem(`deliveries.${index}`, () => receiveInSession(session, actor, productId, colours, note))),
       );
-      if (!variant) throw new Error('Variant was not saved.');
-      const after = await applyStockMovement(session, {
-        variantId: variant.id,
-        reason: 'RECEIVE',
-        quantity,
-        actor,
-        note: note || null,
-      });
-      changes.push([after.sku, variant.onHand, after.onHand]);
-      received.push(after);
     }
-
-    await recordAudit(
-      {
-        actor,
-        action: 'STOCK_RECEIVED',
-        entityType: 'PRODUCT',
-        entityId: product._id,
-        changes: auditChanges(changes),
-        ...(note ? { reason: note } : {}),
-      },
-      session,
-    );
     return received;
   });
+}
+
+function receive(
+  actor: UserDoc,
+  productId: string,
+  colours: readonly ReceivedColour[],
+  note: string | null | undefined,
+): Promise<VariantDoc[]> {
+  return mongoose.connection.transaction((session) => receiveInSession(session, actor, productId, colours, note));
+}
+
+async function receiveInSession(
+  session: ClientSession,
+  actor: UserDoc,
+  productId: string,
+  colours: readonly ReceivedColour[],
+  note: string | null | undefined,
+): Promise<VariantDoc[]> {
+  const received: VariantDoc[] = [];
+  const changes: [string, number, number][] = [];
+  let product = await getProduct(productId, session);
+  if (!product.active) {
+    throw fieldError('productId', 'This product is inactive. Reactivate it before receiving stock.');
+  }
+  for (const colour of colours) {
+    await receiveColour(session, actor, product, colour, note, received, changes);
+    // A colour added just now counts towards the product's limit for the next one.
+    product = await getProduct(productId, session);
+  }
+
+  await recordAudit(
+    {
+      actor,
+      action: 'STOCK_RECEIVED',
+      entityType: 'PRODUCT',
+      entityId: product._id,
+      changes: auditChanges(changes),
+      ...(note ? { reason: note } : {}),
+    },
+    session,
+  );
+  return received;
+}
+
+/** One colour of a delivery, inside the delivery's transaction. */
+async function receiveColour(
+  session: ClientSession,
+  actor: UserDoc,
+  product: ProductDoc,
+  { colour, hex, quantities }: ReceivedColour,
+  note: string | null | undefined,
+  received: VariantDoc[],
+  changes: [string, number, number][],
+): Promise<void> {
+  const key = colourKey(colour);
+  // A colour keeps the spelling it was first given, whatever is typed later.
+  const listed = product.colours.find((c) => c.key === key);
+  const known = listed
+    ? null
+    : await VariantModel.findOne({ productId: product._id, colourKey: key }).session(session);
+  const shownColour = listed?.name ?? known?.colour ?? colour;
+  if (!listed) await addProductColour(session, product, { name: shownColour, key, hex: hex ?? null });
+
+  for (const { size, quantity } of sortBySize(quantities)) {
+    const variant = await VariantModel.findOneAndUpdate(
+      { productId: product._id, colourKey: key, size },
+      { $setOnInsert: { colour: shownColour, sku: buildSku(product.code, key, size), onHand: 0, reserved: 0 } },
+      { upsert: true, returnDocument: 'after', session },
+    );
+    if (!variant) throw new Error('Variant was not saved.');
+    const after = await applyStockMovement(session, {
+      variantId: variant.id,
+      reason: 'RECEIVE',
+      quantity,
+      actor,
+      note: note || null,
+    });
+    changes.push([after.sku, variant.onHand, after.onHand]);
+    received.push(after);
+  }
 }
 
 /** A count correction (ADJUST, up or down) or spoiled shirts written off (SPOILAGE). A note is required. */

@@ -21,3 +21,12 @@ export type PrintSize = (typeof PRINT_SIZES)[number];
 export const SIZES = ['S', 'M', 'L', 'XL', 'XXL', 'XXXL'] as const;
 
 export type Size = (typeof SIZES)[number];
+
+/** The categories older products (made when a product was only Plain or Printed) are moved into. */
+export const LEGACY_CATEGORY_NAMES = { PLAIN: 'Plain', PRINTED: 'Printed' } as const;
+
+/** Most categories the shop can have. */
+export const MAX_CATEGORIES = 50;
+
+/** Most colours one product can have. */
+export const MAX_PRODUCT_COLOURS = 30;

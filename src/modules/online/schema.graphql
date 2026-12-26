@@ -1,3 +1,12 @@
+"A category as the online shop sees it: it files POS products in the online category linked to this one."
+type OnlineCategory {
+  id: ID!
+  name: String!
+  "Off in the shop: the online shop switches its category off too."
+  active: Boolean!
+  updatedAt: DateTime!
+}
+
 "A product as the online shop sees it. Only the online shop's key reads it, so it carries the cost for its Owner and Manager reports."
 type OnlineProduct {
   id: ID!
@@ -5,6 +14,10 @@ type OnlineProduct {
   code: String!
   name: String!
   type: ProductType!
+  "One of OnlineCatalogue.categories."
+  categoryId: ID!
+  "Every colour of the product, also those with no stock yet."
+  colours: [ProductColour!]!
   "TZS per shirt, the same for every size and colour."
   price: Money!
   "TZS the shop pays per shirt. The online shop shows it only to its Owner and Manager."
@@ -36,6 +49,8 @@ type OnlineVariant {
 }
 
 type OnlineCatalogue {
+  "Every category, also those that did not change: there are few, and the online shop needs each product's."
+  categories: [OnlineCategory!]!
   products: [OnlineProduct!]!
   variants: [OnlineVariant!]!
   "When this read started: pass it back (minus a margin) as `since` to get only what changed after."

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useTestDb } from '../../../test/db.ts';
-import { createTestStock, createTestUser, type TestStock, type TestUser } from '../../../test/factories.ts';
+import { createTestStock, createTestUser, testCategoryId, type TestStock, type TestUser } from '../../../test/factories.ts';
 import { errorCode, execute } from '../../../test/graphql.ts';
 import { itEnforcesPermissions } from '../../../test/permissions.ts';
 import { startTestShift } from '../../../test/shifts.ts';
@@ -15,7 +15,7 @@ const HOLD_FIELDS = 'id requestId reference status expiresAt lines { sku quantit
 const CATALOGUE = /* GraphQL */ `
   query ($since: DateTime) {
     onlineCatalogue(since: $since) {
-      products { id code name type price cost active }
+      categories { name active } products { id code name type categoryId colours { name key hex } price cost active }
       variants { id productId sku colour colourKey size onHand reserved available }
       until
     }
@@ -111,7 +111,7 @@ describe('onlineCatalogue', () => {
       expect.objectContaining({ code: 'RN1', name: 'Classic round neck', type: 'ROUND_NECK', price: 15_000, active: true }),
     ]);
     expect(result.data?.onlineCatalogue.products).toEqual([
-      expect.objectContaining({ cost: 8_000 }),
+      expect.objectContaining({ cost: 8_000, categoryId: await testCategoryId(), colours: [{ name: 'Black', key: 'BLACK', hex: '#111111' }] }),
     ]);
     expect(result.data?.onlineCatalogue.variants).toEqual([
       expect.objectContaining({
@@ -363,7 +363,7 @@ describe('oversized shirts', () => {
       `mutation ($input: CreateProductInput!) { createProduct(input: $input) { code } }`,
       {
         token: manager.token,
-        variables: { input: { name: 'Oversized tee', type: 'OVERSIZED', price: 25_000, cost: 12_000, lowStockLevel: 2 } },
+        variables: { input: { name: 'Oversized tee', type: 'OVERSIZED', categoryId: await testCategoryId(), colours: [{ name: 'White', hex: '#FFFFFF' }], price: 25_000, cost: 12_000, lowStockLevel: 2 } },
       },
     );
     expect(result.data?.createProduct.code).toBe('OS1');

@@ -11,7 +11,8 @@ import {
   ONLINE_HOLD_STATUSES,
   type OnlineHoldStatus,
 } from '../../shared/constants/online.ts';
-import { ProductModel, type ProductDoc } from '../catalogue/model.ts';
+import { listCategories } from '../catalogue/categories.ts';
+import { ProductModel, type CategoryDoc, type ProductDoc } from '../catalogue/model.ts';
 import { VariantModel, type VariantDoc } from '../stock/model.ts';
 import { applyStockMovement, ONLINE_SHOP_ACTOR } from '../stock/service.ts';
 import { OnlineHoldModel, type OnlineHoldDoc, type OnlineHoldLineRecord } from './model.ts';
@@ -50,6 +51,7 @@ const sameLines = (a: { sku: string; quantity: number }[], b: { sku: string; qua
 const catalogueSchema = z.object({ since: z.date().nullish() });
 
 export interface OnlineCatalogueData {
+  categories: CategoryDoc[];
   products: ProductDoc[];
   variants: VariantDoc[];
   /** The time the read started: pass it back (minus a margin) as `since` to get only what changed after. */
@@ -64,11 +66,12 @@ export async function onlineCatalogue(input: unknown): Promise<OnlineCatalogueDa
   const { since } = parseInput(catalogueSchema, input);
   const until = new Date();
   const changed = since ? { updatedAt: { $gte: since } } : {};
-  const [products, variants] = await Promise.all([
+  const [categories, products, variants] = await Promise.all([
+    listCategories({ includeInactive: true }),
     ProductModel.find(changed).sort({ code: 1 }).exec(),
     VariantModel.find(changed).sort({ sku: 1 }).exec(),
   ]);
-  return { products, variants, until };
+  return { categories, products, variants, until };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

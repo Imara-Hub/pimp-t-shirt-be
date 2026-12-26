@@ -1,9 +1,55 @@
-import { model, Schema, type HydratedDocument } from 'mongoose';
+import { model, Schema, type HydratedDocument, type Types } from 'mongoose';
 import { PRODUCT_TYPES, type ProductType } from '../../shared/constants/catalogue.ts';
+
+/** A group of products the shop chooses, e.g. Plain or Printed. The online shop files its products the same way. */
+interface CategoryRecord {
+  name: string;
+  /** The name in capitals with spaces tidied: two categories cannot share it. */
+  key: string;
+  /** Off: no new products go in it; products already in it stay. */
+  active: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const categorySchema = new Schema<CategoryRecord>(
+  {
+    name: { type: String, required: true, trim: true },
+    key: { type: String, required: true, unique: true },
+    active: { type: Boolean, required: true, default: true },
+  },
+  { timestamps: true },
+);
+
+export type CategoryDoc = HydratedDocument<CategoryRecord>;
+export const CategoryModel = model<CategoryRecord>('Category', categorySchema);
+
+/** One colour of a product, chosen when the product is made or on its first delivery. */
+export interface ProductColourRecord {
+  /** As shown, e.g. "Navy blue". */
+  name: string;
+  /** For matching and the SKU, e.g. "NAVY-BLUE". See colourKey(). */
+  key: string;
+  /** e.g. #1F2A44. Null for a colour first typed on a delivery (no colour picked yet). */
+  hex: string | null;
+}
+
+const colourSchema = new Schema<ProductColourRecord>(
+  {
+    name: { type: String, required: true },
+    key: { type: String, required: true },
+    hex: { type: String, default: null },
+  },
+  { _id: false },
+);
 
 interface ProductRecord {
   name: string;
   type: ProductType;
+  /** Older products, made when a product was only Plain or Printed, are moved into those two at startup. */
+  categoryId: Types.ObjectId;
+  /** In the order they were added. A delivery of a new colour adds it here. */
+  colours: ProductColourRecord[];
   /** Generated: type prefix + number, e.g. RN1. */
   code: string;
   /** TZS per shirt; the same for every size and colour. */
@@ -21,6 +67,8 @@ const productSchema = new Schema<ProductRecord>(
   {
     name: { type: String, required: true, trim: true },
     type: { type: String, enum: PRODUCT_TYPES, required: true },
+    categoryId: { type: Schema.Types.ObjectId, ref: 'Category', required: true },
+    colours: { type: [colourSchema], default: [] },
     code: { type: String, required: true, unique: true },
     price: { type: Number, required: true, min: 0 },
     cost: { type: Number, required: true, min: 0 },
@@ -32,6 +80,7 @@ const productSchema = new Schema<ProductRecord>(
 
 // The online shop's "what changed since" feed.
 productSchema.index({ updatedAt: 1 });
+productSchema.index({ categoryId: 1 });
 
 export type ProductDoc = HydratedDocument<ProductRecord>;
 export const ProductModel = model<ProductRecord>('Product', productSchema);

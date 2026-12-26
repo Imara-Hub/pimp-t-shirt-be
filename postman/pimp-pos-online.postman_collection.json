@@ -92,7 +92,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    categories { id name active }\n    products { id code name type categoryId colours { name key hex } price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
                 "variables": ""
               }
             },
@@ -134,7 +134,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    categories { id name active }\n    products { id code name type categoryId colours { name key hex } price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
                 "variables": ""
               }
             },
@@ -181,7 +181,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    categories { id name active }\n    products { id code name type categoryId colours { name key hex } price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
                 "variables": ""
               }
             },
@@ -436,7 +436,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    categories { id name active }\n    products { id code name type categoryId colours { name key hex } price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
                 "variables": ""
               }
             },
@@ -638,7 +638,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    categories { id name active }\n    products { id code name type categoryId colours { name key hex } price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
                 "variables": ""
               }
             },
@@ -993,7 +993,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    categories { id name active }\n    products { id code name type categoryId colours { name key hex } price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
                 "variables": ""
               }
             },
@@ -1285,7 +1285,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    categories { id name active }\n    products { id code name type categoryId colours { name key hex } price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
                 "variables": ""
               }
             },
@@ -1333,7 +1333,7 @@
             "body": {
               "mode": "graphql",
               "graphql": {
-                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    products { id code name type price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
+                "query": "query ($since: DateTime) {\n  onlineCatalogue(since: $since) {\n    categories { id name active }\n    products { id code name type categoryId colours { name key hex } price cost active }\n    variants { sku colour size onHand reserved available stockVersion }\n    until\n  }\n}",
                 "variables": "{\n  \"since\": \"{{since}}\"\n}"
               }
             },

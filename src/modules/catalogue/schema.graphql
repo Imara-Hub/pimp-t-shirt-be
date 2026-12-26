@@ -5,6 +5,45 @@ enum ProductType {
   OVERSIZED
 }
 
+"A group of products the shop chooses, e.g. Plain or Printed. The online shop files its products the same way."
+type Category {
+  id: ID!
+  "1 to 40 characters; no two categories share a name (case and spaces ignored)."
+  name: String!
+  "Off: no new products go in it; products already in it stay."
+  active: Boolean!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+input CreateCategoryInput {
+  name: String!
+}
+
+"Only the fields you send are changed. A category is never deleted: switch it off instead."
+input UpdateCategoryInput {
+  name: String
+  active: Boolean
+}
+
+"One colour of a product."
+type ProductColour {
+  "As shown, e.g. Navy blue."
+  name: String!
+  "For matching and the SKU, e.g. NAVY-BLUE."
+  key: String!
+  "e.g. #1F2A44. Null for a colour first typed on a delivery, before a colour was picked."
+  hex: String
+}
+
+"A colour picked for a product."
+input ProductColourInput {
+  "1 to 30 characters."
+  name: String!
+  "#RRGGBB"
+  hex: String!
+}
+
 enum PrintSize {
   A6
   A5
@@ -17,6 +56,9 @@ type Product {
   id: ID!
   name: String!
   type: ProductType!
+  category: Category!
+  "In the order they were added. A delivery of a new colour adds it."
+  colours: [ProductColour!]!
   "Generated, e.g. RN1. Starts the SKU of each size and colour."
   code: String!
   "Selling price per shirt."
@@ -33,6 +75,10 @@ type Product {
 input CreateProductInput {
   name: String!
   type: ProductType!
+  "An active category."
+  categoryId: ID!
+  "1 to 30, each once."
+  colours: [ProductColourInput!]!
   price: Money!
   cost: Money!
   lowStockLevel: Int!
@@ -41,6 +87,10 @@ input CreateProductInput {
 "Only the fields you send are changed. The type cannot change, because the code is built from it."
 input UpdateProductInput {
   name: String
+  "An active category."
+  categoryId: ID
+  "The whole list. A colour left out is removed, which is refused once it has stock records. Same name = same colour (SKUs never change)."
+  colours: [ProductColourInput!]
   price: Money
   cost: Money
   lowStockLevel: Int
@@ -63,16 +113,35 @@ input UpdatePricingSettingsInput {
 
 type Query {
   "Products by name, active only unless includeInactive. `search` matches the name or code."
-  products(search: String, type: ProductType, includeInactive: Boolean = false): [Product!]!
+  products(search: String, type: ProductType, categoryId: ID, includeInactive: Boolean = false): [Product!]!
+  "Categories by name, active only unless includeInactive."
+  categories(includeInactive: Boolean = false): [Category!]!
   product(id: ID!): Product!
   pricingSettings: PricingSettings!
+}
+
+input ImportProductsInput {
+  "At most 500. Names already in the POS are skipped."
+  products: [CreateProductInput!]!
+}
+
+type ProductImport {
+  created: [Product!]!
+  "Names already in the POS: left as they are."
+  skipped: [String!]!
 }
 
 type Mutation {
   "Owner or Manager."
   createProduct(input: CreateProductInput!): Product!
+  "Owner or Manager. A list of products (e.g. from Excel), all or nothing. A refused row is named in the error's issues, e.g. products.3.categoryId."
+  importProducts(input: ImportProductsInput!): ProductImport!
   "Owner or Manager. Set `active: false` to stop selling a product; it is never deleted."
   updateProduct(id: ID!, input: UpdateProductInput!): Product!
+  "Owner or Manager."
+  createCategory(input: CreateCategoryInput!): Category!
+  "Owner or Manager. Set `active: false` to stop new products going in it; it is never deleted."
+  updateCategory(id: ID!, input: UpdateCategoryInput!): Category!
   "Owner or Manager."
   updatePricingSettings(input: UpdatePricingSettingsInput!): PricingSettings!
 }

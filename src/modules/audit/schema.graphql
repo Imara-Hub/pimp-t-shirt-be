@@ -9,6 +9,9 @@ enum AuditAction {
   LINK_CANCELLED
   PRODUCT_CREATED
   PRODUCT_UPDATED
+  CATEGORY_CREATED
+  "A category was renamed, or switched off or on."
+  CATEGORY_UPDATED
   "A DTF print price or cost was set."
   PRINT_PRICE_SET
   "The design fee or rush fee changed."
@@ -30,6 +33,7 @@ enum AuditEntityType {
   "A join or PIN-reset link."
   INVITE
   PRODUCT
+  CATEGORY
   PRINT_PRICE
   PRICING
   "One size and colour of a product."
