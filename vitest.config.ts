@@ -17,6 +17,7 @@ export default defineConfig({
       NODE_ENV: 'test',
       MONGODB_URI: 'mongodb://placeholder-set-by-global-setup',
       JWT_SECRET: 'test-secret-that-is-at-least-32-characters-long',
+      ONLINE_SHOP_API_KEY: 'test-only-online-shop-key-0123456789abcdef',
     },
   },
 });

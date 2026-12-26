@@ -10,6 +10,11 @@ export function hasPermission(ctx: GraphQLContext, permission: Permission): bool
   return ctx.user !== null && allowed.includes(ctx.user.role);
 }
 
+/** Throws UNAUTHENTICATED unless the request comes from the online shop (its key in X-Online-Shop-Key). */
+export function requireOnlineShop(ctx: GraphQLContext): void {
+  if (!ctx.onlineShop) throw unauthenticated('Only the online shop can do this.');
+}
+
 /** Throws UNAUTHENTICATED or FORBIDDEN unless the user's role may run `permission`. */
 export function requirePermission(ctx: GraphQLContext, permission: Permission): UserDoc {
   if (!ctx.user) throw unauthenticated();

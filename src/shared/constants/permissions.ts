@@ -37,13 +37,21 @@ export const PERMISSIONS = {
   /** Field-level: shirt and print costs (margins) are hidden from other roles. */
   viewCost: MANAGERS,
   createProduct: MANAGERS,
+  importProducts: MANAGERS,
   updateProduct: MANAGERS,
+  categories: ROLES,
+  createCategory: MANAGERS,
+  updateCategory: MANAGERS,
   updatePricingSettings: MANAGERS,
   /** Everyone sees what is on the shelf; only Owner and Manager change it or read its history. */
   stock: ROLES,
   lowStock: ROLES,
   stockMovements: MANAGERS,
+  /** Shirts held for online orders (the online shop itself uses its key, not a role). */
+  onlineHolds: MANAGERS,
   receiveStock: MANAGERS,
+  receiveDelivery: MANAGERS,
+  receiveDeliveries: MANAGERS,
   adjustStock: MANAGERS,
   /** The till needs customers too; print operators only see names on jobs. */
   customers: SERVES_CUSTOMERS,

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useTestDb } from '../../../test/db.ts';
-import { createTestUser, type TestUser } from '../../../test/factories.ts';
+import { createTestUser, testCategoryId, type TestUser } from '../../../test/factories.ts';
 import { errorCode, execute } from '../../../test/graphql.ts';
 import { itEnforcesPermissions } from '../../../test/permissions.ts';
 import { AuditLogModel } from '../../audit/model.ts';
@@ -9,6 +9,8 @@ interface ProductView {
   id: string;
   name: string;
   type: string;
+  category: { name: string };
+  colours: { name: string; key: string; hex: string | null }[];
   code: string;
   price: number;
   cost: number | null;
@@ -16,7 +18,7 @@ interface ProductView {
   active: boolean;
 }
 
-const PRODUCT_FIELDS = 'id name type code price cost lowStockLevel active';
+const PRODUCT_FIELDS = 'id name type category { name } colours { name key hex } code price cost lowStockLevel active';
 const PRODUCTS = /* GraphQL */ `
   query ($search: String, $type: ProductType, $includeInactive: Boolean) {
     products(search: $search, type: $type, includeInactive: $includeInactive) { ${PRODUCT_FIELDS} }
@@ -31,6 +33,11 @@ const CREATE_PRODUCT = /* GraphQL */ `
 const UPDATE_PRODUCT = /* GraphQL */ `
   mutation ($id: ID!, $input: UpdateProductInput!) { updateProduct(id: $id, input: $input) { ${PRODUCT_FIELDS} } }
 `;
+const IMPORT_PRODUCTS = /* GraphQL */ `
+  mutation ($input: ImportProductsInput!) {
+    importProducts(input: $input) { created { ${PRODUCT_FIELDS} } skipped }
+  }
+`;
 const PRICING = /* GraphQL */ `
   query { pricingSettings { designFee rushFee } }
 `;
@@ -38,7 +45,18 @@ const UPDATE_PRICING = /* GraphQL */ `
   mutation ($input: UpdatePricingSettingsInput!) { updatePricingSettings(input: $input) { designFee rushFee } }
 `;
 
-const roundNeck = { name: 'Classic round neck', type: 'ROUND_NECK', price: 15_000, cost: 8_000, lowStockLevel: 10 };
+const roundNeck = {
+  name: 'Classic round neck',
+  type: 'ROUND_NECK',
+  categoryId: '',
+  colours: [
+    { name: 'Black', hex: '#111111' },
+    { name: 'Navy blue', hex: '#1F2A44' },
+  ],
+  price: 15_000,
+  cost: 8_000,
+  lowStockLevel: 10,
+};
 const unknownId = '0123456789abcdef01234567';
 
 useTestDb();
@@ -47,6 +65,7 @@ let manager: TestUser;
 
 beforeEach(async () => {
   manager = await createTestUser('MANAGER');
+  roundNeck.categoryId = await testCategoryId();
 });
 
 function asManager<TData = Record<string, ProductView>>(query: string, variables?: Record<string, unknown>) {
@@ -67,7 +86,8 @@ describe('products', () => {
     const second = await createProduct({ ...roundNeck, name: 'Heavy round neck' });
     const polo = await createProduct({ ...roundNeck, name: 'Polo', type: 'POLO' });
 
-    expect(first).toMatchObject({ ...roundNeck, code: 'RN1', active: true });
+    const { categoryId: _category, ...fields } = roundNeck;
+    expect(first).toMatchObject({ ...fields, category: { name: 'Plain' }, code: 'RN1', active: true });
     expect([second.code, polo.code]).toEqual(['RN2', 'PL1']);
   });
 
@@ -162,6 +182,57 @@ describe('products', () => {
   });
 });
 
+describe('importProducts', () => {
+  const row = (name: string, extra: Record<string, unknown> = {}) => ({ ...roundNeck, name, ...extra });
+
+  it('adds a whole list at once, each with its code, and skips names already in the POS', async () => {
+    await createProduct();
+    const polo = await testCategoryId('Polos');
+    const result = await asManager<{ importProducts: { created: ProductView[]; skipped: string[] } }>(IMPORT_PRODUCTS, {
+      input: {
+        products: [
+          row('Slim fit tee'),
+          // Already in the POS, written differently: skipped, never changed.
+          row('  CLASSIC   round neck ', { price: 1 }),
+          row('Club polo', { type: 'POLO', categoryId: polo, colours: [{ name: 'White', hex: '#FFFFFF' }] }),
+        ],
+      },
+    });
+
+    expect(result.errors).toBeUndefined();
+    expect(result.data?.importProducts.skipped).toEqual(['CLASSIC   round neck']);
+    expect(result.data?.importProducts.created).toMatchObject([
+      { name: 'Slim fit tee', code: 'RN2', category: { name: 'Plain' } },
+      { name: 'Club polo', code: 'PL1', category: { name: 'Polos' }, colours: [{ name: 'White', hex: '#FFFFFF' }] },
+    ]);
+    const all = await asManager<{ products: ProductView[] }>(PRODUCTS);
+    expect(all.data?.products.find((p) => p.name === 'Classic round neck')?.price).toBe(15_000);
+    expect(await AuditLogModel.countDocuments({ action: 'PRODUCT_CREATED' })).toBe(3);
+  });
+
+  it('saves nothing when one row is refused, and names that row', async () => {
+    const result = await asManager(IMPORT_PRODUCTS, {
+      input: { products: [row('Slim fit tee'), row('Bad category', { categoryId: unknownId })] },
+    });
+    expect(errorCode(result)).toBe('BAD_USER_INPUT');
+    expect(result.errors?.[0]?.extensions?.issues).toEqual([
+      { path: 'products.1.categoryId', message: 'is not a known category' },
+    ]);
+    const all = await asManager<{ products: ProductView[] }>(PRODUCTS, { includeInactive: true });
+    expect(all.data?.products).toEqual([]);
+  });
+
+  it.each([
+    ['an empty list', { products: [] }, 'products'],
+    ['the same name twice', { products: [row('Slim fit tee'), row('slim  FIT tee')] }, 'products.1.name'],
+    ['a negative price', { products: [row('Slim fit tee', { price: -1 })] }, 'products.0.price'],
+  ])('rejects %s', async (_name, input, path) => {
+    const result = await asManager(IMPORT_PRODUCTS, { input });
+    expect(errorCode(result)).toBe('BAD_USER_INPUT');
+    expect(result.errors?.[0]?.extensions?.issues).toContainEqual(expect.objectContaining({ path }));
+  });
+});
+
 describe('pricing settings', () => {
   it('starts at 0, changes only the fees sent, and audits each change', async () => {
     expect((await asManager(PRICING)).data?.pricingSettings).toEqual({ designFee: 0, rushFee: 0 });
@@ -189,6 +260,7 @@ describe('catalogue permissions', () => {
     { permission: 'product', query: PRODUCT, variables: { id: unknownId } },
     { permission: 'pricingSettings', query: PRICING },
     { permission: 'createProduct', query: CREATE_PRODUCT, variables: { input: roundNeck } },
+    { permission: 'importProducts', query: IMPORT_PRODUCTS, variables: { input: { products: [roundNeck] } } },
     { permission: 'updateProduct', query: UPDATE_PRODUCT, variables: { id: unknownId, input: { price: 1 } } },
     { permission: 'updatePricingSettings', query: UPDATE_PRICING, variables: { input: { rushFee: 1 } } },
   ]);

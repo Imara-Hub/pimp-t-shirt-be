@@ -10,6 +10,8 @@ interface ExecuteOptions {
   token?: string | undefined;
   /** The caller's address; each call gets its own unless a test needs them to share one. */
   clientAddress?: string | undefined;
+  /** Extra request headers, e.g. the online shop's key. */
+  headers?: Record<string, string> | undefined;
 }
 
 let calls = 0;
@@ -17,7 +19,7 @@ let calls = 0;
 /** Runs one GraphQL operation against the real Yoga server, without opening a port, and returns the whole response. */
 export function send(
   query: string,
-  { variables, token, clientAddress = `test-${++calls}`, headers = {} }: ExecuteOptions & { headers?: Record<string, string> } = {},
+  { variables, token, clientAddress = `test-${++calls}`, headers = {} }: ExecuteOptions = {},
 ): Promise<Response> {
   return Promise.resolve(
     yoga.fetch(

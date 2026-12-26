@@ -3,7 +3,16 @@ import type { GraphQLContext } from '../../graphql/context.ts';
 import type { Resolvers } from '../../types/graphql.ts';
 import type { ProductDoc } from '../catalogue/model.ts';
 import type { VariantDoc } from './model.ts';
-import { adjustStock, available, listLowStock, listStock, listStockMovements, receiveStock } from './service.ts';
+import {
+  adjustStock,
+  available,
+  listLowStock,
+  listStock,
+  listStockMovements,
+  receiveDeliveries,
+  receiveDelivery,
+  receiveStock,
+} from './service.ts';
 
 async function productOf(variant: VariantDoc, ctx: GraphQLContext): Promise<ProductDoc> {
   const product = await ctx.loaders.product.load(variant.productId.toString());
@@ -30,6 +39,14 @@ export const stockResolvers: Resolvers = {
     receiveStock: (_parent, { input }, ctx) => {
       const actor = requirePermission(ctx, 'receiveStock');
       return receiveStock(actor, input);
+    },
+    receiveDelivery: (_parent, { input }, ctx) => {
+      const actor = requirePermission(ctx, 'receiveDelivery');
+      return receiveDelivery(actor, input);
+    },
+    receiveDeliveries: (_parent, { input }, ctx) => {
+      const actor = requirePermission(ctx, 'receiveDeliveries');
+      return receiveDeliveries(actor, input);
     },
     adjustStock: (_parent, { input }, ctx) => {
       const actor = requirePermission(ctx, 'adjustStock');

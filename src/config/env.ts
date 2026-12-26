@@ -19,6 +19,9 @@ const envSchema = z.object({
   CLOUDINARY_CLOUD_NAME: z.string().regex(/^[\w-]+$/, 'letters, digits, - and _ only').optional(),
   CLOUDINARY_API_KEY: z.string().regex(/^\d+$/, 'digits only').optional(),
   CLOUDINARY_API_SECRET: z.string().min(10, 'looks too short').optional(),
+  // The online shop sends this in the X-Online-Shop-Key header to read products and stock and to hold and sell
+  // shirts for online orders. Leave it out to keep the online shop disconnected.
+  ONLINE_SHOP_API_KEY: z.string().min(32, 'must be at least 32 characters').optional(),
 });
 
 type Env = z.infer<typeof envSchema>;

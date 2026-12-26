@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
 import { connectDb, disconnectDb, isLocalMongoUri } from '../config/db.ts';
 import { env } from '../config/env.ts';
+import { createCategory } from '../modules/catalogue/categories.ts';
 import { createProduct, updatePricingSettings } from '../modules/catalogue/service.ts';
 import type { ProductDoc } from '../modules/catalogue/model.ts';
 import { createCustomer } from '../modules/customers/service.ts';
@@ -59,6 +60,16 @@ const PRODUCTS: Record<ProductKey, { name: string; type: 'ROUND_NECK' | 'POLO' |
   heavy: { name: 'Heavy cotton tee', type: 'ROUND_NECK', price: 20_000, cost: 11_000, low: 3 },
   vneck: { name: 'V-neck tee', type: 'V_NECK', price: 17_000, cost: 9_000, low: 2 },
   polo: { name: 'Polo shirt', type: 'POLO', price: 25_000, cost: 14_000, low: 2 },
+};
+
+/** The colour picked for each demo colour. */
+const COLOUR_HEX: Record<string, string> = {
+  Black: '#111111',
+  White: '#FFFFFF',
+  'Navy blue': '#1F2A44',
+  Red: '#C62828',
+  Grey: '#9E9E9E',
+  Maroon: '#6D1B2B',
 };
 
 /** What arrives on the first morning: per product, per colour, how many of each size. */
@@ -472,10 +483,20 @@ async function main(): Promise<void> {
     }
     await at(shopTime(setupDay, 7, 20), () => updatePricingSettings(owner, { designFee: 5_000, rushFee: 10_000 }));
 
+    const plain = await at(shopTime(setupDay, 7, 25), () => createCategory(staff.manager, { name: 'Plain' }));
+    await at(shopTime(setupDay, 7, 26), () => createCategory(staff.manager, { name: 'Printed' }));
     const products = {} as Record<ProductKey, ProductDoc>;
     for (const [index, [key, product]] of Object.entries(PRODUCTS).entries()) {
       products[key as ProductKey] = await at(shopTime(setupDay, 7, 30 + index * 2), () =>
-        createProduct(staff.manager, { name: product.name, type: product.type, price: product.price, cost: product.cost, lowStockLevel: product.low }),
+        createProduct(staff.manager, {
+          name: product.name,
+          type: product.type,
+          categoryId: plain.id,
+          colours: FIRST_DELIVERY.filter(([of]) => of === key).map(([, name]) => ({ name, hex: COLOUR_HEX[name] ?? '#9E9E9E' })),
+          price: product.price,
+          cost: product.cost,
+          lowStockLevel: product.low,
+        }),
       );
     }
     for (const [index, [key, colour, sizes]] of FIRST_DELIVERY.entries()) {
